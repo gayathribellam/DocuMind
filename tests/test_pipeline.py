@@ -71,3 +71,36 @@ class Tests(unittest.TestCase):
         next(b for b in a.button if "Clear files" in b.label).click().run()
         self.assertFalse(a.exception)
         self.assertFalse(a.text_input)
+
+    def test_gemini_contract(self):
+        import json
+        from unittest.mock import patch
+        from documind.answers import generate
+
+        text = "The library opens at noon."
+        with patch("documind.answers.requests.post") as post:
+            post.return_value.json.return_value = {
+                "candidates": [
+                    {
+                        "content": {
+                            "parts": [
+                                {
+                                    "text": json.dumps(
+                                        {
+                                            "source": 1,
+                                            "answer": "Mediodía",
+                                            "quote": text,
+                                        }
+                                    )
+                                }
+                            ]
+                        }
+                    }
+                ]
+            }
+            result = generate(
+                "Opening time?", [(Chunk("book", 4, text), 1)], "placeholder", "Spanish"
+            )
+            self.assertEqual(result["page"], 4)
+            self.assertNotIn("placeholder", str(post.call_args.kwargs["json"]))
+            self.assertIn("Spanish", str(post.call_args.kwargs["json"]))

@@ -1,5 +1,7 @@
 # DocuMind · Multi-document PDF question answering
 
+**[Open DocuMind on Streamlit](https://gayathribellam-documind.streamlit.app/)** · [Notebooks](notebooks/) · [Test runs](https://github.com/gayathribellam/DocuMind/actions)
+
 Compare policies across documents, find supporting sentences and check the original pages. The default experience is free and extractive. Optional Gemini generation uses a visitor's own key and explicit consent for the session.
 
 ## Try the sample library
