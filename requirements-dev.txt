@@ -1,0 +1,6 @@
+-r requirements.txt
+matplotlib>=3.10
+nbformat
+ipykernel
+nbclient
+httpx

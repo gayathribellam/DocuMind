@@ -1,0 +1,8 @@
+[theme]
+primaryColor="#12685c"
+backgroundColor="#ffffff"
+secondaryBackgroundColor="#eff5f1"
+textColor="#15393a"
+[server]
+maxUploadSize=20
+headless=true
