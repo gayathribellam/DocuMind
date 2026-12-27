@@ -27,6 +27,12 @@ FAISS ranked the correct page first in 49 of 50 cases. The reranked variant also
 
 A citation match checks file and page. An evidence match also requires the full reference sentence in the returned excerpt. These measures do not establish the faithfulness of generated answers. The benchmark contains answerable English questions only.
 
+### Generation review
+
+A separate [local generation run](reports/generation.csv) used Qwen2.5 Coder 7B on five answerable questions, one per document. I compared each returned claim with its quoted sentence and the expected answer. Three answers addressed the question and were supported by the quoted source. Two were withheld by the generation and citation pipeline. This is 3/5 coverage and 3/3 supported among returned answers. It is too small to estimate general faithfulness or relevance. Gemini was tested with a simulated API response only.
+
+Run `python -m tools.audit_generation` with Ollama to repeat the five cases. In the interface, a failed citation check can show a separately labeled related excerpt. These fallback excerpts do not count as generated answers.
+
 ## Notebooks
 
 | Stage | Investigation |

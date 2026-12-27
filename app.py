@@ -4,6 +4,8 @@ import json, os
 import pandas as pd
 import streamlit as st
 from documind.models import load_models
+from documind.answers import excerpt
+from documind.documents import Chunk
 from documind.documents import samples, preview
 from documind.service import Library, Limit
 from documind.search import METHODS, words
@@ -167,6 +169,11 @@ with bench:
     st.download_button(
         "Download benchmark", results.to_csv(index=False), "benchmark.csv"
     )
+    with st.expander("Local generation review · five sample questions"):
+        st.caption(
+            "Three answers matched their quoted evidence and two were withheld. This small local Ollama test does not evaluate Gemini. Latency includes generation."
+        )
+        st.dataframe(pd.read_csv("reports/generation.csv"), hide_index=True)
 if "lib" not in S:
     with docs:
         a, b = st.columns(2)
@@ -258,6 +265,22 @@ with chat:
                         )
                         for n in scope or [None]
                     ]
+                    for row in batch:
+                        if not row["answer"].get("source") and provider != "Excerpt":
+                            hits = [
+                                (Chunk(h["name"], h["page"], h["text"]), h["score"])
+                                for h in row["hits"]
+                            ]
+                            alternative = excerpt(
+                                row["query"],
+                                hits,
+                                lib.models[1] if method == "Reranked" else None,
+                            )
+                            if alternative:
+                                row["answer"] = alternative
+                                row["mode"] = (
+                                    "Unverified generation · related excerpt only"
+                                )
                     S.log = [batch] + S.log[:9]
             except Exception:
                 st.error(
@@ -278,7 +301,7 @@ with chat:
                 st.text(a["answer"])
                 if a.get("source"):
                     st.text(f"{a['source']} · page {a['page']}")
-                    if row["mode"] != "Excerpt":
+                    if row["mode"] in ("Gemini", "Ollama"):
                         st.text(a["quote"])
                     if i == 0:
                         with st.expander("Check source page"):
