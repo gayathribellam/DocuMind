@@ -1,0 +1,31 @@
+kind,question,previous,pages,facts
+single,When can I first get into my cabin at Fern Camp?,,Fern Camp:1,16:30
+single,How late can I request an evening meal at Fern Camp?,,Fern Camp:2,19:15
+single,Where may I walk my puppy at Fern Camp?,,Fern Camp:3,eastern trail
+single,How much money is held when I hire a canoe at Fern Camp?,,Fern Camp:4,45 credits
+single,Where should Fern Camp guests assemble during lightning?,,Fern Camp:5,stone lodge
+single,How far ahead must a Fern Camp stay be rescheduled?,,Fern Camp:6,72 hours
+single,What is the earliest cabin check-in time at Rock Camp?,,Rock Camp:1,14:00
+single,When is the cutoff for supper orders at Rock Camp?,,Rock Camp:2,20:45
+single,Which path allows dogs at Rock Camp?,,Rock Camp:3,western trail
+single,What deposit is needed to rent a canoe at Rock Camp?,,Rock Camp:4,60 credits
+single,Where is the storm gathering point at Rock Camp?,,Rock Camp:5,oak hall
+single,How much notice does Rock Camp require for booking changes?,,Rock Camp:6,48 hours
+single,Which badge color is required after dark at Quartz Lab?,,Quartz Lab:1,violet
+single,Where are the comparison slides kept at Quartz Lab?,,Quartz Lab:2,R17
+single,How long can I borrow a microscope from Quartz Lab?,,Quartz Lab:3,11 days
+single,Who handles broken instruments at Quartz Lab?,,Quartz Lab:4,cobalt team
+single,How long is orientation at Quartz Lab?,,Quartz Lab:5,95 minutes
+single,When are packages picked up from Quartz Lab?,,Quartz Lab:6,Thursdays
+table,How many seats are there for Clay?,,Workshop:1,17
+table,What is the price of the Wood course?,,Workshop:1,51 credits
+table,How much does Ink cost?,,Workshop:1,24 credits
+multi,Compare the canoe deposits at Fern Camp and Rock Camp.,,Fern Camp:4|Rock Camp:4,45 credits|60 credits
+multi,"At Fern Camp, when do cabins open and when do dinner orders end?",,Fern Camp:1|Fern Camp:2,16:30|19:15
+multi,Which badge do evening visitors need and who handles equipment faults at Quartz Lab?,,Quartz Lab:1|Quartz Lab:4,violet|cobalt team
+follow,How long can I keep it?,Can I borrow a microscope from Quartz Lab?,Quartz Lab:3,11 days
+follow,And at Rock Camp?,What is the canoe rental deposit at Fern Camp?,Rock Camp:4,60 credits
+follow,What color should it be?,Do evening visitors need a badge at Quartz Lab?,Quartz Lab:1,violet
+absent,What is the Wi-Fi password at Fern Camp?,,,
+absent,What is the hourly wage at Quartz Lab?,,,
+absent,How much is the airport taxi from Rock Camp?,,,
