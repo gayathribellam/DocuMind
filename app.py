@@ -37,9 +37,27 @@ def reset():
     st.rerun()
 
 
+def forget_collection():
+    for field in ("lib", "method", "question", "scope", "upload_error"):
+        S.pop(field, None)
+    S.log = []
+
+
+def changed_files():
+    forget_collection()
+    S.pending_upload = True
+
+
+def open_examples():
+    forget_collection()
+    S.epoch += 1
+    S.pending_sample = True
+
+
 def build(files):
+    forget_collection()
     if not S.build_limit.allow():
-        st.warning("Five builds per minute. Try again shortly.")
+        S.upload_error = "Five builds per minute. Wait a minute, then retry."
         return
     try:
         with st.spinner("Reading pages and preparing the collection…"):
@@ -52,27 +70,28 @@ def build(files):
             S.lib = Library(
                 files, pair, chunk if pair or chunk != "Semantic" else "Recursive", ocr
             )
-            S.log = []
-            S.pop("method", None)
-            S.pop("question", None)
     except ValueError as e:
-        st.text(str(e))
+        S.upload_error = str(e)
     except Exception:
-        st.error("Indexing failed. Try a smaller, unlocked PDF.")
+        S.upload_error = "Could not read this collection. Try one unlocked PDF with neural retrieval off."
 
+
+st.caption("DOCUMIND    /    PDF RESEARCH")
+st.title("Ask a question. Check the page.")
+st.caption("Use non-sensitive PDFs only. Files are processed on this server. No API key needed for excerpts.")
+uploads = st.file_uploader(
+    "Upload PDFs to start asking questions",
+    type="pdf", accept_multiple_files=True, key=f"upload{S.epoch}",
+    on_change=changed_files,
+)
+st.caption("Up to 6 PDFs · 20 MB combined · 160 pages · Automatically indexed on upload")
 
 with st.sidebar:
     st.title("DocuMind")
-    st.caption("DOCUMENT WORKSPACE")
-    st.caption("Use non-sensitive PDFs only. Files are processed on this server.")
-    uploads = st.file_uploader(
-        "Add PDFs", type="pdf", accept_multiple_files=True, key=f"upload{S.epoch}"
-    )
-    st.caption("6 files · 20 MB combined · 160 pages")
     with st.expander("Index settings"):
         neural = st.toggle(
             "Neural retrieval",
-            value=True,
+            value=False,
             help="Loads two shared CPU models. First use may take a minute.",
         )
         chunk = st.selectbox("Chunking", ["Recursive", "Fixed", "Semantic"])
@@ -81,13 +100,8 @@ with st.sidebar:
             value=True,
             help="Up to 15 image-only pages.",
         )
-    if st.button("Index PDFs", type="primary", disabled=not uploads, width="stretch"):
-        if len({f.name for f in uploads}) != len(uploads):
-            st.error("Choose distinct filenames.")
-        else:
-            build({f.name: f.getvalue() for f in uploads})
-    if st.button("Explore sample library", width="stretch"):
-        build(samples())
+    rebuild = st.button("Apply index settings", disabled=not uploads and "lib" not in S, width="stretch")
+    st.button("Explore sample library", on_click=open_examples, width="stretch")
     if st.button("Clear files, chat and key", width="stretch"):
         reset()
     st.divider()
@@ -116,6 +130,29 @@ with st.sidebar:
             "Answer language",
             ["English", "Hindi", "Telugu", "Spanish", "French", "German", "Japanese"],
         )
+
+retry = "upload_error" in S and st.button("Retry indexing")
+changed = S.pop("pending_upload", False)
+sample = S.pop("pending_sample", False)
+if sample:
+    build(samples())
+elif uploads and (changed or retry or rebuild):
+    if len({f.name for f in uploads}) != len(uploads):
+        S.upload_error = "Choose distinct filenames. Remove duplicates and upload again."
+    else:
+        build({f.name: f.getvalue() for f in uploads})
+elif (retry or rebuild) and not uploads:
+    build(S.lib.files if "lib" in S else samples())
+
+if "upload_error" in S:
+    st.error(S.upload_error)
+    st.stop()
+if "lib" not in S:
+    st.button("Explore sample PDFs instead", on_click=open_examples)
+    st.stop()
+
+st.success("Ready to ask questions · " + ", ".join(S.lib.files))
+with st.sidebar:
     if "lib" in S:
         lib = S.lib
         opts = list(reversed(METHODS)) if lib.models else ["BM25", "TF-IDF"]
@@ -126,13 +163,8 @@ with st.sidebar:
                 "Keyword index active. Rebuild with neural retrieval to enable all methods."
             )
 
-st.caption("DOCUMIND    /    PDF RESEARCH")
-st.title("Ask a question. Check the page.")
-st.write(
-    "Search a collection, compare policies and verify each excerpt against its source."
-)
-docs, chat, notes, search, bench = st.tabs(
-    ["Documents", "Chat", "Summary", "Retrieval Explorer", "Evaluation"]
+chat, docs, notes, search, bench = st.tabs(
+    ["Chat", "Documents", "Summary", "Retrieval Explorer", "Evaluation"]
 )
 with bench:
     st.subheader("Which method finds the right evidence?")
@@ -174,23 +206,6 @@ with bench:
             "Three answers matched their quoted evidence and two were withheld. This small local Ollama test does not evaluate Gemini. Latency includes generation."
         )
         st.dataframe(pd.read_csv("reports/generation.csv"), hide_index=True)
-if "lib" not in S:
-    with docs:
-        a, b = st.columns(2)
-        with a.container(border=True):
-            st.subheader("Start with a PDF")
-            st.write(
-                "Open the sidebar, add your files and select Index PDFs. The preview and page references appear here."
-            )
-        with b.container(border=True):
-            st.subheader("Try a comparison")
-            st.write(
-                "Choose Explore sample library in the sidebar. In Chat, compare the two libraries and ask how long you can keep a book."
-            )
-    for t in [chat, notes, search]:
-        with t:
-            st.info("Index PDFs or open the sample library from the sidebar to begin.")
-    st.stop()
 lib = S.lib
 names = list(lib.files)
 with docs:
@@ -209,7 +224,7 @@ with docs:
     page = st.selectbox("Page", [p.page for p in lib.pages if p.name == name])
     if page:
         st.image(preview(lib.files[name], page), width=620)
-    if st.button("Remove selected document"):
+    if not uploads and st.button("Remove selected document"):
         remaining = {n: b for n, b in lib.files.items() if n != name}
         if not remaining:
             reset()
@@ -239,19 +254,23 @@ with notes:
                         S.question = suggestion
 with chat:
     scope = st.multiselect(
-        "Compare specific files or leave empty to search all", names, max_selections=3
+        "Compare specific files or leave empty to search all", names, max_selections=3, key="scope"
     )
     follow = st.checkbox("Use the previous question for short follow-ups", value=True)
+    if not consent:
+        st.info("Enter a Gemini key and give consent in the sidebar, or select Excerpt for free answers.")
     with st.form("ask"):
         question = st.text_input(
             "Question",
-            placeholder="How much does color printing cost?",
+            placeholder="Ask about a detail in your PDF…",
             key="question",
             max_chars=480,
         )
         submit = st.form_submit_button(
             "Find answer", type="primary", disabled=not consent
         )
+    if submit and not question.strip():
+        st.warning("Enter a question about your PDF.")
     if submit and question.strip():
         previous = S.log[0][0]["question"] if follow and S.log else ""
         if not S.limit.allow():

@@ -104,3 +104,29 @@ class Tests(unittest.TestCase):
             self.assertEqual(result["page"], 4)
             self.assertNotIn("placeholder", str(post.call_args.kwargs["json"]))
             self.assertIn("Spanish", str(post.call_args.kwargs["json"]))
+
+    def test_upload_ask_and_remove(self):
+        a = AppTest.from_file(str(Path("app.py").resolve()), default_timeout=60).run()
+        name = "Cedar Library.pdf"
+        a.file_uploader[0].upload(name, self.docs[name], "application/pdf").run()
+        self.assertFalse(a.exception)
+        self.assertEqual(a.tabs[0].label, "Chat")
+        a.text_input(key="question").input("How much does color printing cost?")
+        next(b for b in a.button if b.label == "Find answer").click().run()
+        self.assertFalse(a.exception)
+        answer = a.session_state["log"][0][0]["answer"]
+        self.assertEqual((answer["source"], answer["page"]), (name, 3))
+        self.assertIn("30 cents", answer["answer"])
+        a.file_uploader[0].clear().run()
+        self.assertFalse(a.text_input)
+        self.assertFalse(a.session_state["log"])
+        self.assertNotIn("lib", a.session_state)
+
+    def test_bad_upload_replaces_samples(self):
+        a = AppTest.from_file(str(Path("app.py").resolve()), default_timeout=60).run()
+        next(b for b in a.button if "Explore sample" in b.label).click().run()
+        a.file_uploader[0].upload("invalid.pdf", b"invalid", "application/pdf").run()
+        self.assertFalse(a.exception)
+        self.assertIn("Invalid PDF", a.error[0].value)
+        self.assertNotIn("lib", a.session_state)
+        self.assertFalse(a.text_input)
