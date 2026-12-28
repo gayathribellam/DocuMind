@@ -1,9 +1,10 @@
+import os
+import re
 from dataclasses import dataclass
 from hashlib import sha256
 from pathlib import Path
-import os, re
+
 import pymupdf as pdf
-import numpy as np
 
 
 @dataclass(frozen=True)
@@ -17,9 +18,19 @@ def samples():
     return {p.name: p.read_bytes() for p in sorted(Path("examples").glob("*.pdf"))}
 
 
-def extract(files, ocr=False, language="eng"):
-    if not 1 <= len(files) <= 6 or sum(map(len, files.values())) > 20 * 1024**2:
-        raise ValueError("Select 1–6 files totaling up to 20 MB.")
+def page_batches(doc, progress, batch=10):
+    for start in range(0, len(doc), batch):
+        end = min(start + batch, len(doc))
+        if progress:
+            progress(f"Reading pages {start + 1}–{end} of {len(doc)}")
+        for i in range(start, end):
+            yield doc[i]
+        pdf.TOOLS.store_shrink(50)
+
+
+def extract(files, ocr=False, language="eng", progress=None):
+    if not 1 <= len(files) <= 6 or sum(map(len, files.values())) > 50 * 1024**2:
+        raise ValueError("Select 1–6 files totaling up to 50 MB.")
     seen = set()
     unique = {}
     pages = []
@@ -40,15 +51,15 @@ def extract(files, ocr=False, language="eng"):
                 if doc.needs_pass:
                     raise ValueError("Unlock encrypted files before uploading.")
                 count += len(doc)
-                if count > 160:
-                    raise ValueError("Use up to 160 pages.")
+                if count > 1000:
+                    raise ValueError("Use up to 1,000 pages.")
                 unique[name] = blob
-                for page in doc:
+                for page in page_batches(doc, progress):
                     text = page.get_text(sort=True).strip()
                     if (
                         not text
                         and ocr
-                        and scanned < 15
+                        and scanned < 200
                         and page.rect.get_area() < 1800000
                     ):
                         scanned += 1
@@ -64,12 +75,16 @@ def extract(files, ocr=False, language="eng"):
                             warnings.append(
                                 "OCR unavailable. Check Tesseract language data."
                             )
+                    if not text and scanned >= 200:
+                        raise ValueError(
+                            "OCR budget reached. Split scans into batches of up to 200 pages."
+                        )
                     if not text:
                         warnings.append(f"Unreadable page: {name} · {page.number + 1}")
                         continue
                     size += len(text)
-                    if size > 550000:
-                        raise ValueError("Use fewer pages (550,000 character limit).")
+                    if size > 3000000:
+                        raise ValueError("Use fewer pages (3,000,000 character limit).")
                     pages.append(Chunk(name, page.number + 1, text))
         except ValueError:
             raise
@@ -77,7 +92,8 @@ def extract(files, ocr=False, language="eng"):
             raise ValueError("Cannot read this PDF. Try an unlocked copy.") from exc
     if not pages:
         raise ValueError("No readable text. Try OCR or a text PDF.")
-    return unique, pages, warnings
+    readable = {p.name for p in pages}
+    return {n: b for n, b in unique.items() if n in readable}, pages, warnings
 
 
 def sentences(text):
@@ -118,8 +134,8 @@ def split(pages, mode="Recursive", encoder=None):
         parts.extend(
             Chunk(p.name, p.page, " ".join(t.split())) for t in units if t.strip()
         )
-        if len(parts) > 1200:
-            raise ValueError("Too many passages. Reduce the collection.")
+        if len(parts) > 6500:
+            raise ValueError("More than 6,500 passages. Reduce the collection.")
     return parts
 
 

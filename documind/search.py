@@ -1,8 +1,9 @@
 import re
-import numpy as np
+
 import faiss
+import numpy as np
 from rank_bm25 import BM25Okapi
-from sklearn.feature_extraction.text import TfidfVectorizer, ENGLISH_STOP_WORDS
+from sklearn.feature_extraction.text import ENGLISH_STOP_WORDS, TfidfVectorizer
 
 METHODS = ["TF-IDF", "BM25", "FAISS", "Hybrid", "Reranked"]
 
@@ -16,7 +17,11 @@ class Index:
         self.chunks = chunks
         self.models = models
         texts = [c.text for c in chunks]
-        self.tf = TfidfVectorizer(ngram_range=(1, 2), token_pattern=r"(?u)\b\w+\b")
+        self.tf = TfidfVectorizer(
+            ngram_range=(1, 2) if len(texts) < 1200 else (1, 1),
+            dtype=np.float32,
+            token_pattern=r"(?u)\b\w+\b",
+        )
         self.sparse = self.tf.fit_transform(texts)
         self.bm = BM25Okapi([words(t) or ["_"] for t in texts])
         if models:

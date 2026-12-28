@@ -1,8 +1,10 @@
+import logging
+import time
 from collections import deque
-import time, logging
+
+from .answers import FALLBACK, excerpt, focus, generate, summary
 from .documents import extract, split
-from .answers import generate, excerpt, focus, summary, FALLBACK
-from .search import Index, words
+from .search import Index
 
 
 class Limit:
@@ -21,8 +23,16 @@ class Limit:
 
 
 class Library:
-    def __init__(self, files, models=None, mode="Recursive", ocr=False, language="eng"):
-        self.files, self.pages, self.warnings = extract(files, ocr, language)
+    def __init__(
+        self,
+        files,
+        models=None,
+        mode="Recursive",
+        ocr=False,
+        language="eng",
+        progress=None,
+    ):
+        self.files, self.pages, self.warnings = extract(files, ocr, language, progress)
         self.cache = {}
         self.models = models
         self.rebuild(mode)
@@ -36,6 +46,20 @@ class Library:
         self.notes = {
             name: summary([c for c in chunks if c.name == name]) for name in self.files
         }
+
+    def enable_hybrid(self, models, progress=None):
+        if self.models:
+            return
+        texts = list(dict.fromkeys(c.text for c in self.index.chunks))
+        for start in range(0, len(texts), 64):
+            batch = texts[start : start + 64]
+            if progress:
+                progress(
+                    f"Indexing passages {start + 1}–{start + len(batch)} of {len(texts)}"
+                )
+            self.cache.update(zip(batch, models[0](batch)))
+        self.index = Index(self.index.chunks, models, self.cache)
+        self.models = models
 
     def ask(
         self,

@@ -1,10 +1,12 @@
 import unittest
 from pathlib import Path
+
 from fastapi.testclient import TestClient
 from streamlit.testing.v1 import AppTest
+
 from api import app
-from documind.documents import extract, split, samples, Chunk
-from documind.answers import verify, safe_sentences, focus
+from documind.answers import focus, safe_sentences, verify
+from documind.documents import Chunk, extract, samples, split
 from documind.service import Library, Limit
 
 
@@ -62,7 +64,7 @@ class Tests(unittest.TestCase):
 
     def test_ui(self):
         a = AppTest.from_file(str(Path("app.py").resolve()), default_timeout=60).run()
-        a.toggle[0].set_value(False).run()
+        a.session_state["keyword_only"] = True
         next(b for b in a.button if "Explore sample" in b.label).click().run()
         a.text_input[0].input("How much is color printing?")
         next(b for b in a.button if "Find answer" in b.label).click().run()
@@ -75,6 +77,7 @@ class Tests(unittest.TestCase):
     def test_gemini_contract(self):
         import json
         from unittest.mock import patch
+
         from documind.answers import generate
 
         text = "The library opens at noon."
@@ -111,6 +114,7 @@ class Tests(unittest.TestCase):
         a.file_uploader[0].upload(name, self.docs[name], "application/pdf").run()
         self.assertFalse(a.exception)
         self.assertEqual(a.tabs[0].label, "Chat")
+        a.session_state["keyword_only"] = True
         a.text_input(key="question").input("How much does color printing cost?")
         next(b for b in a.button if b.label == "Find answer").click().run()
         self.assertFalse(a.exception)

@@ -2,14 +2,14 @@
 
 **[Open DocuMind on Streamlit](https://gayathribellam-documind.streamlit.app/)** · [Notebooks](notebooks/) · [Test runs](https://github.com/gayathribellam/DocuMind/actions)
 
-Compare policies across documents, find supporting sentences and check the original pages. The default experience is free and extractive. Optional Gemini generation uses a visitor's own key and explicit consent for the session.
+Upload PDFs, ask follow-up questions and compare answers against the original pages. Gemini can combine evidence from several pages. Switch off **Answer with Gemini** for search on the app server without sending questions to Google.
 
 ## Try the sample library
 
 1. Choose **Explore sample library**. Five fictional handbooks are included. The first neural search downloads two public ONNX models. Keyword search is available if downloading fails.
 2. In **Chat**, select Cedar Library and Northbank Library. Ask “How much does color printing cost?” Compare the 30-cent and 20-cent policies on page 3 of their respective handbooks.
 3. Open **Check source page** to inspect the highlights. Use **Retrieval Explorer** to see distractors and scores.
-4. **Summary** offers extractive highlights and suggested questions. **Evaluation** shows the benchmark, independent of your files.
+4. In **Summary**, select a document and choose **Generate summary**. The app samples up to 24 passages across the file and displays coverage. The **Evaluation** tab shows a separate fixed benchmark.
 
 ## What the experiments showed
 
@@ -29,7 +29,7 @@ A citation match checks file and page. An evidence match also requires the full 
 
 ### Generation review
 
-A separate [local generation run](reports/generation.csv) used Qwen2.5 Coder 7B on five answerable questions, one per document. I compared each returned claim with its quoted sentence and the expected answer. Three answers addressed the question and were supported by the quoted source. Two were withheld by the generation and citation pipeline. This is 3/5 coverage and 3/3 supported among returned answers. It is too small to estimate general faithfulness or relevance. Gemini was tested with a simulated API response only.
+A separate [local generation run](reports/generation.csv) used Qwen2.5 Coder 7B on five answerable questions, one per document. I compared each returned claim with its quoted sentence and the expected answer. Three answers addressed the question and were supported by the quoted source. Two were withheld by the generation and citation pipeline. This is 3/5 coverage and 3/3 supported among returned answers. It is too small to estimate general faithfulness or relevance. These numbers do not measure the Gemini workflow.
 
 Run `python -m tools.audit_generation` with Ollama to repeat the five cases. In the interface, a failed citation check can show a separately labeled related excerpt. These fallback excerpts do not count as generated answers.
 
@@ -49,12 +49,18 @@ Run `python -m tools.audit_generation` with Ollama to repeat the five cases. In 
 
 ## Architecture
 
-- **Documents** · PyMuPDF reads page text and renders previews. Install Tesseract English data for OCR on up to 15 image-only pages. Duplicate PDFs are skipped by content hash. Passages stay within their original PDF page.
+- **Documents** · PyMuPDF reads pages in groups of ten. English OCR runs on up to 200 image-only pages with Tesseract. Duplicate PDFs are skipped by content hash. Read the warnings for skipped pages.
 - **Retrieval** · [Multilingual MiniLM](https://huggingface.co/sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2) encodes passages for FAISS. Hybrid scoring combines dense similarity (52%), normalized BM25 (28%) and TF-IDF (20%). [MS MARCO MiniLM](https://huggingface.co/cross-encoder/ms-marco-MiniLM-L-6-v2) reranks up to eight candidates and scores candidate sentences. Use FAISS for multilingual search when English reranking is unsuitable.
-- **Answers** · Excerpt mode returns original text. Gemini supports seven answer languages while preserving source quotes. Short follow-ups reuse the previous question. Each selected file is searched separately. Export the last ten turns with retrieved passages as JSON.
+- **Answers** · On the first question DocuMind builds the hybrid index in batches of 64 passages. BM25 and TF-IDF remain available if the neural models fail to load. Gemini receives up to eight retrieved passages and up to three recent turns for the same file selection. Choose up to three files for a comparison. The app checks every returned quote against its source passage. A matching quote does not guarantee that the interpretation is correct.
 - **Validation** · Generated answers require an in-range source number and an exact quotation. Instructions inside documents are treated as untrusted. These checks cannot guarantee semantic correctness or prevent every prompt injection. Verify answers against the PDF.
-- **Privacy** · Use non-sensitive documents on shared infrastructure. Keys pass through the server to Google. They are not included in exports or application logs. Use a restricted key, consider provider charges and clear the session afterwards. The public model files are cached on disk. Uploaded content and passage vectors stay in session memory. Preview highlights depend on searchable page text.
-- **Limits** · Six files, 20 MB total, 160 pages and 1,200 passages. UI sessions allow five builds and twelve questions per minute. API requests are stateless and limited to 30 per minute per process. Add authentication, request limits at the proxy and isolated PDF workers before a production rollout.
+- **Privacy** · Use non-sensitive PDFs. When Gemini is enabled, submitting a question sends relevant text, filenames, your question and any enabled recent context to Google. Summaries send sampled passages. Clear the session when finished. The usage database records timestamps only.
+- **Limits** · The web app accepts six files, 50 MB combined, up to 1,000 pages, 3 million extracted characters and 6,500 passages. Large scans may need splitting. The standalone search API retains a 20 MB limit and does not use the shared Gemini key.
+
+## Gemini on Streamlit
+
+Set `GEMINI_API_KEY` in the app’s Streamlit Secrets. For local use, put it in the ignored `.streamlit/secrets.toml`. Visitors never need to supply a key. Without a secret the app returns source text only. The default model is `gemini-flash-latest`. Set `GEMINI_MODEL` to override it.
+
+Each question or summary can make one Gemini call with a maximum of 2,048 output tokens. Attempts count even if the provider rejects them. The [usage limiter](documind/budget.py) allows 12 calls per browser session per rolling hour, 6 per minute and 100 per rolling 24 hours across one server. Clearing chat preserves the session counter. New sessions can reset the personal allowance. The shared SQLite counter can reset on container replacement and is separate on each replica. Set provider quotas too. App limits alone cannot guarantee a spending ceiling.
 
 ## Run locally
 
@@ -65,7 +71,7 @@ python -m pip install -r requirements-dev.txt
 python -m streamlit run app.py
 ```
 
-Set DOCUMIND_LOCAL=1 to enable Ollama and optionally set OLLAMA_MODEL. The default local model is qwen2.5-coder:7b. Never enable local model access on an untrusted public host. GEMINI_MODEL overrides the Gemini Flash alias. No shared API key is required. Streamlit Community Cloud runs app.py directly. The separate API uses the same Python modules.
+Set DOCUMIND_LOCAL=1 to enable Ollama and optionally set OLLAMA_MODEL. The default local model is qwen2.5-coder:7b. Never enable local model access on an untrusted public host. GEMINI_MODEL overrides the Gemini Flash alias. Streamlit Community Cloud runs app.py directly. The separate API uses the same Python modules.
 
 ```bash
 python -m unittest discover -s tests -v

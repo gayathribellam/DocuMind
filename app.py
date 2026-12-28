@@ -1,14 +1,16 @@
-from pathlib import Path
-from collections import Counter
-import json, os
+import json
+import os
+from itertools import count
+
 import pandas as pd
 import streamlit as st
+
+from documind.budget import Budget
+from documind.chat import respond, retrieve, sample_passages
+from documind.documents import preview, samples
 from documind.models import load_models
-from documind.answers import excerpt
-from documind.documents import Chunk
-from documind.documents import samples, preview
+from documind.search import METHODS
 from documind.service import Library, Limit
-from documind.search import METHODS, words
 
 st.set_page_config(page_title="DocuMind · PDF research", layout="wide", page_icon="📚")
 st.markdown(
@@ -23,6 +25,8 @@ h1,h2,h3{letter-spacing:-.035em}
 )
 S = st.session_state
 S.setdefault("epoch", 0)
+S.setdefault("budget", Budget())
+S.setdefault("summaries", {})
 S.setdefault("limit", Limit())
 S.setdefault("log", [])
 S.setdefault("build_limit", Limit(5))
@@ -31,16 +35,16 @@ models = st.cache_resource(show_spinner=False)(load_models)
 
 def reset():
     for k in list(S):
-        if k not in ("epoch", "limit", "build_limit"):
+        if k not in ("epoch", "limit", "build_limit", "budget"):
             del S[k]
     S.epoch += 1
-    st.rerun()
 
 
 def forget_collection():
     for field in ("lib", "method", "question", "scope", "upload_error"):
         S.pop(field, None)
     S.log = []
+    S.summaries = {}
 
 
 def changed_files():
@@ -60,88 +64,80 @@ def build(files):
         S.upload_error = "Five builds per minute. Wait a minute, then retry."
         return
     try:
-        with st.spinner("Reading pages and preparing the collection…"):
-            pair = None
-            if neural:
-                try:
-                    pair = models()
-                except Exception:
-                    st.warning("Model download unavailable. Using keyword search.")
+        with st.status("Reading your PDFs…", expanded=False) as status:
             S.lib = Library(
-                files, pair, chunk if pair or chunk != "Semantic" else "Recursive", ocr
+                files, ocr=True, progress=lambda text: status.update(label=text)
             )
+            status.update(label="Documents indexed", state="complete")
     except ValueError as e:
         S.upload_error = str(e)
     except Exception:
-        S.upload_error = "Could not read this collection. Try one unlocked PDF with neural retrieval off."
+        S.upload_error = "Could not read this collection. Try one unlocked text PDF."
 
 
+def provider_key():
+    try:
+        return str(st.secrets.get("GEMINI_API_KEY", "")).strip()
+    except FileNotFoundError:
+        return ""
+
+
+def evidence(answer):
+    refs = answer.get("citations") or ([answer] if answer.get("source") else [])
+    for ref in refs:
+        st.text(f"{ref['source']} · page {ref['page']}")
+        st.text(ref["quote"])
+        with st.expander("Check source page"):
+            if st.button("Show page", key=f"show-{next(previews)}"):
+                st.image(
+                    preview(lib.files[ref["source"]], ref["page"], ref["quote"]),
+                    width="stretch",
+                )
+
+
+previews = count()
+key = provider_key()
 st.caption("DOCUMIND    /    PDF RESEARCH")
 st.title("Ask a question. Check the page.")
-st.caption("Use non-sensitive PDFs only. Files are processed on this server. No API key needed for excerpts.")
+st.caption("Use non-sensitive files only. PDFs are processed on this server.")
 uploads = st.file_uploader(
     "Upload PDFs to start asking questions",
-    type="pdf", accept_multiple_files=True, key=f"upload{S.epoch}",
+    type="pdf",
+    accept_multiple_files=True,
+    key=f"upload{S.epoch}",
     on_change=changed_files,
 )
-st.caption("Up to 6 PDFs · 20 MB combined · 160 pages · Automatically indexed on upload")
-
+st.caption("6 PDFs · 50 MB combined · up to 1,000 pages including 200 English scans")
 with st.sidebar:
     st.title("DocuMind")
-    with st.expander("Index settings"):
-        neural = st.toggle(
-            "Neural retrieval",
-            value=False,
-            help="Loads two shared CPU models. First use may take a minute.",
-        )
-        chunk = st.selectbox("Chunking", ["Recursive", "Fixed", "Semantic"])
-        ocr = st.checkbox(
-            "English OCR for scanned pages",
-            value=True,
-            help="Up to 15 image-only pages.",
-        )
-    rebuild = st.button("Apply index settings", disabled=not uploads and "lib" not in S, width="stretch")
     st.button("Explore sample library", on_click=open_examples, width="stretch")
-    if st.button("Clear files, chat and key", width="stretch"):
-        reset()
-    st.divider()
-    provider = st.radio(
-        "Answer mode",
-        ["Excerpt", "Gemini"]
-        + (["Ollama"] if os.getenv("DOCUMIND_LOCAL") == "1" else []),
+    st.button("Clear files and chat", on_click=reset, width="stretch")
+    language = st.selectbox(
+        "Answer language",
+        ["English", "Hindi", "Telugu", "Spanish", "French", "German", "Japanese"],
     )
-    key = ""
-    language = "English"
-    consent = True
-    if provider == "Gemini":
-        st.caption(
-            "Your key passes through this server to Google. Use a restricted key. Usage may incur charges. Clear the session when finished."
-        )
-        key = st.text_input("Your Gemini API key", type="password", key="visitor_key")
-        consent = st.checkbox(
-            "Send my question, relevant passages and follow-up context to Gemini."
-        ) and bool(key)
+    follow = st.checkbox("Remember recent questions", value=True)
+    st.caption(
+        "Gemini limits · 12 requests per session per hour, 6 per minute and 100 per rolling day across this server. Questions and summaries share the allowance."
+    )
+    if os.getenv("DOCUMIND_LOCAL") == "1":
+        local = st.checkbox("Use local Ollama")
     else:
-        st.caption(
-            "Excerpt mode quotes the best matching text in its original language."
-        )
-    if provider != "Excerpt":
-        language = st.selectbox(
-            "Answer language",
-            ["English", "Hindi", "Telugu", "Spanish", "French", "German", "Japanese"],
-        )
+        local = False
 
 retry = "upload_error" in S and st.button("Retry indexing")
 changed = S.pop("pending_upload", False)
 sample = S.pop("pending_sample", False)
 if sample:
     build(samples())
-elif uploads and (changed or retry or rebuild):
+elif uploads and (changed or retry):
     if len({f.name for f in uploads}) != len(uploads):
-        S.upload_error = "Choose distinct filenames. Remove duplicates and upload again."
+        S.upload_error = (
+            "Choose distinct filenames. Remove duplicates and upload again."
+        )
     else:
         build({f.name: f.getvalue() for f in uploads})
-elif (retry or rebuild) and not uploads:
+elif retry and not uploads:
     build(S.lib.files if "lib" in S else samples())
 
 if "upload_error" in S:
@@ -151,17 +147,27 @@ if "lib" not in S:
     st.button("Explore sample PDFs instead", on_click=open_examples)
     st.stop()
 
-st.success("Ready to ask questions · " + ", ".join(S.lib.files))
-with st.sidebar:
-    if "lib" in S:
-        lib = S.lib
-        opts = list(reversed(METHODS)) if lib.models else ["BM25", "TF-IDF"]
-        method = st.selectbox("Retriever", opts, key="method")
-        k = st.slider("Retrieved passages", 1, 6, 3)
-        if not lib.models:
-            st.caption(
-                "Keyword index active. Rebuild with neural retrieval to enable all methods."
-            )
+lib = S.lib
+names = list(lib.files)
+st.success("Ready to ask questions · " + ", ".join(names))
+if lib.warnings:
+    with st.expander(f"Review {len(lib.warnings)} reading warnings"):
+        for warning in lib.warnings:
+            st.text(warning)
+provider = "Search only"
+if local:
+    provider = "Ollama"
+elif key:
+    use_ai = st.toggle("Answer with Gemini", value=True)
+    if use_ai:
+        provider = "Gemini"
+        st.caption(
+            "Submitting sends your question, relevant text, filenames and recent chat context to Google. Summaries send selected passages. Turn off Gemini to search locally on this server."
+        )
+else:
+    st.info(
+        "Gemini is not configured. Search returns original PDF text with page references."
+    )
 
 chat, docs, notes, search, bench = st.tabs(
     ["Chat", "Documents", "Summary", "Retrieval Explorer", "Evaluation"]
@@ -206,8 +212,6 @@ with bench:
             "Three answers matched their quoted evidence and two were withheld. This small local Ollama test does not evaluate Gemini. Latency includes generation."
         )
         st.dataframe(pd.read_csv("reports/generation.csv"), hide_index=True)
-lib = S.lib
-names = list(lib.files)
 with docs:
     for col, label, val in zip(
         st.columns(3),
@@ -215,119 +219,132 @@ with docs:
         [len(names), len(lib.pages), len(lib.index.chunks)],
     ):
         col.metric(label, val)
-    st.caption(
-        f"{lib.mode} chunking · {len(lib.cache)} cached passage vectors · indexing replaces the current collection"
-    )
-    for warning in lib.warnings[:6]:
-        st.text(warning)
     name = st.selectbox("Preview", names)
     page = st.selectbox("Page", [p.page for p in lib.pages if p.name == name])
     if page:
         st.image(preview(lib.files[name], page), width=620)
-    if not uploads and st.button("Remove selected document"):
-        remaining = {n: b for n, b in lib.files.items() if n != name}
-        if not remaining:
-            reset()
-        S.lib = Library(remaining, lib.models, lib.mode, ocr)
-        S.log = []
-        S.epoch += 1
-        st.rerun()
-with notes:
-    st.subheader("Key passages by document")
     st.caption(
-        "Extractive summaries select representative sentences from different pages. Choose a suggested question and switch to Chat."
+        "Remove a file from the uploader above to rebuild the collection and clear prior answers."
     )
-    for name, items in lib.notes.items():
-        with st.container(border=True):
-            st.text(name)
-            for p, s in items:
-                st.text(f"p. {p.page}   {s}")
-            for j, (p, s) in enumerate(items[:2]):
-                terms = Counter(w for w in words(s) if len(w) > 3).most_common(3)
-                if terms:
-                    suggestion = (
-                        f"What does {name} say about "
-                        + ", ".join(w for w, _ in terms)
-                        + "?"
-                    )
-                    if st.button(suggestion, key=f"suggest-{name}-{j}"):
-                        S.question = suggestion
+
+with notes:
+    name = st.selectbox("Summarize a document", names)
+    passages = sample_passages(lib.index.chunks, name)
+    total = sum(c.name == name for c in lib.index.chunks)
+    st.caption(
+        f"Overview based on {len(passages)} of {total} passages, sampled across the document. Details can be missed."
+    )
+    if provider != "Search only":
+        if st.button("Generate summary", type="primary"):
+            with st.spinner("Summarizing the selected passages…"):
+                mode, result, reason = respond(
+                    "Summarize the main ideas, supporting facts and conclusions.",
+                    passages,
+                    provider,
+                    key,
+                    S.budget,
+                    language,
+                    summary=True,
+                )
+                if reason:
+                    st.warning(reason)
+                elif result.get("source"):
+                    S.summaries[(name, language, provider)] = result
+        result = S.summaries.get((name, language, provider))
+        if result:
+            st.text(result["answer"])
+            evidence(result)
+    st.subheader("Highlights from the PDF")
+    for page, text in lib.notes[name]:
+        st.text(f"p. {page.page}   {text}")
+
+
 with chat:
-    scope = st.multiselect(
-        "Compare specific files or leave empty to search all", names, max_selections=3, key="scope"
+    scope = (
+        st.multiselect(
+            "Focus on up to three files, or leave empty for all",
+            names,
+            max_selections=3,
+            key="scope",
+        )
+        if len(names) > 1
+        else []
     )
-    follow = st.checkbox("Use the previous question for short follow-ups", value=True)
-    if not consent:
-        st.info("Enter a Gemini key and give consent in the sidebar, or select Excerpt for free answers.")
     with st.form("ask"):
         question = st.text_input(
             "Question",
-            placeholder="Ask about a detail in your PDF…",
+            placeholder="What are the key findings?",
             key="question",
             max_chars=480,
         )
-        submit = st.form_submit_button(
-            "Find answer", type="primary", disabled=not consent
-        )
+        submit = st.form_submit_button("Find answer", type="primary")
     if submit and not question.strip():
         st.warning("Enter a question about your PDF.")
     if submit and question.strip():
-        previous = S.log[0][0]["question"] if follow and S.log else ""
         if not S.limit.allow():
-            st.warning("Please wait before asking another question.")
+            st.warning("Please wait a minute before searching again.")
         else:
+            history = (
+                [
+                    {
+                        "question": b[0]["question"],
+                        "answer": b[0]["answer"]["answer"][:500],
+                    }
+                    for b in reversed(S.log[:3])
+                    if b[0]["scope"] == scope
+                ]
+                if follow
+                else []
+            )
             try:
-                with st.spinner("Checking the evidence…"):
-                    batch = [
-                        lib.ask(
-                            question, method, k, n, previous, key, language, provider
-                        )
-                        for n in scope or [None]
-                    ]
-                    for row in batch:
-                        if not row["answer"].get("source") and provider != "Excerpt":
-                            hits = [
-                                (Chunk(h["name"], h["page"], h["text"]), h["score"])
-                                for h in row["hits"]
-                            ]
-                            alternative = excerpt(
-                                row["query"],
-                                hits,
-                                lib.models[1] if method == "Reranked" else None,
+                with st.status("Finding supporting pages…") as status:
+                    if not lib.models and not S.get("keyword_only"):
+                        try:
+                            status.update(
+                                label="Preparing semantic search. First use can take a minute…"
                             )
-                            if alternative:
-                                row["answer"] = alternative
-                                row["mode"] = (
-                                    "Unverified generation · related excerpt only"
-                                )
-                    S.log = [batch] + S.log[:9]
-            except Exception:
-                st.error(
-                    "Answer service unavailable. Check your key or model quota, or choose Excerpt."
+                            lib.enable_hybrid(
+                                models(), lambda text: status.update(label=text)
+                            )
+                        except Exception:
+                            S.keyword_only = True
+                    query, method, hits = retrieve(lib, question, scope, history)
+                    status.update(label="Checking the evidence…")
+                    mode, answer, reason = respond(
+                        question, hits, provider, key, S.budget, language, history
+                    )
+                row = dict(
+                    question=question,
+                    query=query,
+                    scope=scope,
+                    mode=mode,
+                    answer=answer,
+                    method=method,
+                    reason=reason,
+                    hits=[dict(**vars(c), score=score) for c, score in hits],
                 )
+                S.log = [[row]] + S.log[:9]
+            except Exception:
+                st.error("Search failed. Try a shorter question or reload the PDF.")
+    if S.get("keyword_only"):
+        st.caption("Semantic search is unavailable. Searching by keywords.")
+        if st.button("Retry semantic search on the next question"):
+            S.pop("keyword_only", None)
+    for i, batch in enumerate(S.log):
+        row = batch[0]
+        with st.container(border=True):
+            st.text(row["question"])
+            if row["reason"]:
+                st.warning(row["reason"] + " Showing local search results.")
+            st.caption(row["mode"])
+            st.text(row["answer"]["answer"])
+            evidence(row["answer"])
     if S.log:
         st.download_button(
             "Export chat as JSON",
             json.dumps(S.log, ensure_ascii=False, indent=2),
             "documind-chat.json",
         )
-    for i, batch in enumerate(S.log):
-        st.text(batch[0]["question"])
-        for col, row in zip(st.columns(len(batch)), batch):
-            with col.container(border=True):
-                a = row["answer"]
-                st.caption(f"{row['mode']} · {row['method']} · {row['ms']} ms")
-                st.text(a["answer"])
-                if a.get("source"):
-                    st.text(f"{a['source']} · page {a['page']}")
-                    if row["mode"] in ("Gemini", "Ollama"):
-                        st.text(a["quote"])
-                    if i == 0:
-                        with st.expander("Check source page"):
-                            st.image(
-                                preview(lib.files[a["source"]], a["page"], a["quote"]),
-                                width="stretch",
-                            )
 with search:
     st.subheader("How was the latest answer retrieved?")
     if not S.log:
