@@ -90,9 +90,14 @@ class Tests(unittest.TestCase):
                                 {
                                     "text": json.dumps(
                                         {
-                                            "source": 1,
-                                            "answer": "Mediodía",
-                                            "quote": text,
+                                            "claims": [
+                                                {
+                                                    "answer": "Mediodía",
+                                                    "citations": [
+                                                        {"source": 1, "quote": text}
+                                                    ],
+                                                }
+                                            ],
                                         }
                                     )
                                 }

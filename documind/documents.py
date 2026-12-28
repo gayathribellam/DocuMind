@@ -28,6 +28,36 @@ def page_batches(doc, progress, batch=10):
         pdf.TOOLS.store_shrink(50)
 
 
+def layout(page):
+    text = page.get_text(sort=True).strip()
+    if not text:
+        return ""
+    # Detect ruled tables only where vector lines are present.
+    if len(page.get_drawings()) >= 3:
+        try:
+            tables = page.find_tables().tables
+            if tables:
+                blocks = [
+                    b[4]
+                    for b in page.get_text("blocks", sort=True)
+                    if not any(pdf.Rect(b[:4]).intersects(t.bbox) for t in tables)
+                ]
+                for table in tables:
+                    values = table.extract()
+                    if len(values) < 2:
+                        continue
+                    for row in values[1:]:
+                        blocks.append(
+                            "; ".join(f"{h}: {v}" for h, v in zip(values[0], row) if v)
+                            + "."
+                        )
+                if any(blocks):
+                    return "\n\n".join(blocks)
+        except (RuntimeError, IndexError, ValueError, TypeError):
+            pass
+    return text
+
+
 def extract(files, ocr=False, language="eng", progress=None):
     if not 1 <= len(files) <= 6 or sum(map(len, files.values())) > 50 * 1024**2:
         raise ValueError("Select 1–6 files totaling up to 50 MB.")
@@ -55,7 +85,7 @@ def extract(files, ocr=False, language="eng", progress=None):
                     raise ValueError("Use up to 1,000 pages.")
                 unique[name] = blob
                 for page in page_batches(doc, progress):
-                    text = page.get_text(sort=True).strip()
+                    text = layout(page)
                     if (
                         not text
                         and ocr
@@ -105,6 +135,30 @@ def sentences(text):
 def split(pages, mode="Recursive", encoder=None):
     parts = []
     for p in pages:
+        if mode == "Semantic" and len(p.text) > 650:
+            # Preserve section breaks before measuring topical change.
+            sections = re.split(r"\n\s*\n|\n(?=[A-Z][A-Z 0-9]{5,60}\n)", p.text)
+            if len(sections) > 1:
+                combined = []
+                for section in sections:
+                    if not section.strip():
+                        continue
+                    if combined and len(combined[-1]) < 90:
+                        combined[-1] += " " + section
+                    else:
+                        combined.append(section)
+                sections = combined
+            if len(sections) > 1:
+                for section in sections:
+                    if section.strip():
+                        parts.extend(
+                            split(
+                                [Chunk(p.name, p.page, section.strip())], mode, encoder
+                            )
+                        )
+                if len(parts) > 6500:
+                    raise ValueError("More than 6,500 passages.")
+                continue
         if mode == "Fixed":
             units = [
                 p.text[i : i + 650]

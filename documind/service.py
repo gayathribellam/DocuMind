@@ -5,6 +5,7 @@ from collections import deque
 from .answers import FALLBACK, excerpt, focus, generate, summary
 from .documents import extract, split
 from .search import Index
+from .retrieval import children
 
 
 class Limit:
@@ -42,6 +43,8 @@ class Library:
             raise ValueError("Semantic chunking requires neural search.")
         self.mode = mode
         chunks = split(self.pages, mode, self.models[0] if self.models else None)
+        self.parents = {}
+        self.sections = chunks
         self.index = Index(chunks, self.models, self.cache)
         self.notes = {
             name: summary([c for c in chunks if c.name == name]) for name in self.files
@@ -50,7 +53,11 @@ class Library:
     def enable_hybrid(self, models, progress=None):
         if self.models:
             return
-        texts = list(dict.fromkeys(c.text for c in self.index.chunks))
+        if progress:
+            progress("Identifying sections and topic changes…")
+        sections = split(self.pages, "Semantic", models[0])
+        parents = children(sections)
+        texts = list(dict.fromkeys(c.text for c in parents))
         for start in range(0, len(texts), 64):
             batch = texts[start : start + 64]
             if progress:
@@ -58,7 +65,10 @@ class Library:
                     f"Indexing passages {start + 1}–{start + len(batch)} of {len(texts)}"
                 )
             self.cache.update(zip(batch, models[0](batch)))
-        self.index = Index(self.index.chunks, models, self.cache)
+        self.index = Index(list(parents), models, self.cache)
+        self.sections = sections
+        self.parents = parents
+        self.mode = "Semantic"
         self.models = models
 
     def ask(

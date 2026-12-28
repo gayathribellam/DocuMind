@@ -84,8 +84,8 @@ def provider_key():
 
 def evidence(answer):
     refs = answer.get("citations") or ([answer] if answer.get("source") else [])
-    for ref in refs:
-        st.text(f"{ref['source']} · page {ref['page']}")
+    for index, ref in enumerate(refs, 1):
+        st.text(f"[{index}] {ref['source']} · page {ref['page']}")
         st.text(ref["quote"])
         with st.expander("Check source page"):
             if st.button("Show page", key=f"show-{next(previews)}"):
@@ -229,10 +229,10 @@ with docs:
 
 with notes:
     name = st.selectbox("Summarize a document", names)
-    passages = sample_passages(lib.index.chunks, name)
+    passages = sample_passages(lib.sections, name)
     total = sum(c.name == name for c in lib.index.chunks)
     st.caption(
-        f"Overview based on {len(passages)} of {total} passages, sampled across the document. Details can be missed."
+        f"Overview based on {len(passages)} of {total} passages, selected by section and page. Details can be missed."
     )
     if provider != "Search only":
         if st.button("Generate summary", type="primary"):
@@ -248,10 +248,13 @@ with notes:
                 )
                 if reason:
                     st.warning(reason)
+                elif result.get("abstained"):
+                    st.info(result["answer"])
                 elif result.get("source"):
                     S.summaries[(name, language, provider)] = result
         result = S.summaries.get((name, language, provider))
         if result:
+            st.caption(result.get("model", provider))
             st.text(result["answer"])
             evidence(result)
     st.subheader("Highlights from the PDF")
@@ -290,7 +293,7 @@ with chat:
                         "question": b[0]["question"],
                         "answer": b[0]["answer"]["answer"][:500],
                     }
-                    for b in reversed(S.log[:3])
+                    for b in reversed(S.log[:6])
                     if b[0]["scope"] == scope
                 ]
                 if follow
@@ -311,7 +314,14 @@ with chat:
                     query, method, hits = retrieve(lib, question, scope, history)
                     status.update(label="Checking the evidence…")
                     mode, answer, reason = respond(
-                        question, hits, provider, key, S.budget, language, history
+                        question,
+                        hits,
+                        provider,
+                        key,
+                        S.budget,
+                        language,
+                        history,
+                        semantic=bool(lib.models),
                     )
                 row = dict(
                     question=question,
@@ -336,8 +346,13 @@ with chat:
             st.text(row["question"])
             if row["reason"]:
                 st.warning(row["reason"] + " Showing local search results.")
-            st.caption(row["mode"])
-            st.text(row["answer"]["answer"])
+            st.caption(row["mode"] + " · " + row["answer"].get("model", row["method"]))
+            if row["mode"] == "Source text" and row["answer"].get("source"):
+                st.caption(
+                    "Related passages only. Check whether they answer your question."
+                )
+            else:
+                st.text(row["answer"]["answer"])
             evidence(row["answer"])
     if S.log:
         st.download_button(
@@ -352,6 +367,7 @@ with search:
     else:
         for row in S.log[0]:
             st.text(row["query"])
+            st.caption(row["method"] + " · " + str(len(row["hits"])) + " passages")
             st.caption(
                 "Ranking scores are not probabilities. Compare scores within a single search."
             )

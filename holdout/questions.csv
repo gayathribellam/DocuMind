@@ -1,0 +1,28 @@
+kind,question,previous,pages,facts
+single,What time is the earliest boat to Swan Island?,,River Ferry:1,06:40
+single,What does a grown-up pay to cross by ferry?,,River Ferry:2,7 tokens
+single,Where should I look for a forgotten bag on the ferry?,,River Ferry:3,Pier 9
+single,How far in advance must a wheelchair ramp be arranged?,,River Ferry:4,36 hours
+single,How late must the ferry be to qualify for food?,,River Ferry:5,50 minutes
+single,Which ticket color is required for a ferry refund?,,River Ferry:6,blue
+single,What does a family pay per year at the orchard?,,Orchard Club:1,42 tokens
+single,When may visitors collect pears?,,Orchard Club:2,September
+single,How long may I borrow the pruning shears?,,Orchard Club:3,4 days
+single,When does the grafting class start?,,Orchard Club:4,10:15
+single,Who should be told about a faulty ladder?,,Orchard Club:5,amber desk
+single,Which sensor controls irrigation?,,Orchard Club:6,K92
+single,Who do I phone to collect a room key after midnight?,,Summit Lodge:1,312
+single,When does breakfast start at the lodge?,,Summit Lodge:2,07:25
+single,Which floor has laundry machines?,,Summit Lodge:3,third floor
+single,What color is the ski locker tag?,,Summit Lodge:4,silver
+single,When is the final shuttle to the village?,,Summit Lodge:5,21:35
+single,Which number handles heater repairs?,,Summit Lodge:6,818
+multi,What is the adult ferry fare and where do lost bags go?,,River Ferry:2|River Ferry:3,7 tokens|Pier 9
+multi,When is the last lodge bus and what is the breakfast opening time?,,Summit Lodge:5|Summit Lodge:2,21:35|07:25
+multi,Where do I pick up a ladder and who handles damage to it?,,Orchard Club:3|Orchard Club:5,old barn|amber desk
+follow,How long does it last?,What time is the grafting lesson?,Orchard Club:4,85 minutes
+follow,How long do they keep them?,Where are bags left on the ferry taken?,River Ferry:3,14 days
+follow,What is the extra fee to dry them?,How much is it to wash clothes at the lodge?,Summit Lodge:3,2 tokens
+absent,How many rooms are in Summit Lodge?,,,
+absent,What is the ferry captain's name?,,,
+absent,What is the orchard's postal code?,,,

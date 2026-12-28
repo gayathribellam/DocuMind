@@ -11,6 +11,14 @@ REVISIONS = {
     "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2": "e8f8c211226b894fcb81acc59f3b34ba3efd5f42",
     "cross-encoder/ms-marco-MiniLM-L-6-v2": "233902d25c440f23af6f7d6e94d2946bac0bee0a",
 }
+BGE = ("Xenova/bge-m3", "Xenova/bge-reranker-base")
+REVISION_MINI = tuple(REVISIONS)
+REVISIONS.update(
+    {
+        BGE[0]: "4de13258303883538bd53b696b452bf8099f0858",
+        BGE[1]: "280bcc27a84e0b898c251e06fddb25171bd9b101",
+    }
+)
 LOCK = threading.RLock()
 
 
@@ -45,6 +53,7 @@ class Encoder:
         import onnxruntime as ort
         from tokenizers import Tokenizer
 
+        self.cls = repo == BGE[0]
         self.tokenizer = Tokenizer.from_file(str(artifact(repo, "tokenizer.json")))
         self.tokenizer.enable_truncation(max_length=limit)
         self.tokenizer.enable_padding(
@@ -56,7 +65,14 @@ class Encoder:
         opts.intra_op_num_threads = 2
         opts.inter_op_num_threads = 1
         self.session = ort.InferenceSession(
-            str(artifact(repo, "onnx/model_quint8_avx2.onnx")),
+            str(
+                artifact(
+                    repo,
+                    "onnx/model_quantized.onnx"
+                    if repo in BGE
+                    else "onnx/model_quint8_avx2.onnx",
+                )
+            ),
             opts,
             providers=["CPUExecutionProvider"],
         )
@@ -79,7 +95,11 @@ class Encoder:
             output = self.session.run(None, feed)[0]
             if output.ndim == 3:
                 mask = feed["attention_mask"][:, :, None].astype("float32")
-                output = (output * mask).sum(1) / mask.sum(1)
+                output = (
+                    output[:, 0, :]
+                    if self.cls
+                    else (output * mask).sum(1) / mask.sum(1)
+                )
                 output /= np.maximum(
                     np.linalg.norm(output, axis=1, keepdims=True), 1e-9
                 )
@@ -87,6 +107,8 @@ class Encoder:
         return np.concatenate(result)
 
 
-def load_models():
-    dense, rerank = REVISIONS
+def load_models(profile=None):
+    if (profile or os.getenv("DOCUMIND_PROFILE", "compact")) == "bge":
+        return Encoder(BGE[0], 256), Encoder(BGE[1], 384)
+    dense, rerank = REVISION_MINI
     return Encoder(dense, 192), Encoder(rerank, 320)

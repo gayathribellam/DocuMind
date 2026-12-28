@@ -10,3 +10,4 @@ uploads/
 !examples/*.pdf
 
 !benchmark/*.pdf
+!holdout/*.pdf

@@ -86,7 +86,9 @@ class UpgradeTests(unittest.TestCase):
             "citations": [{"source": 1, "quote": hits[0][0].text}],
         }
         post.return_value.json.return_value = {
-            "candidates": [{"content": {"parts": [{"text": json.dumps(response)}]}}]
+            "candidates": [
+                {"content": {"parts": [{"text": json.dumps({"claims": [response]})}]}}
+            ]
         }
         with TemporaryDirectory() as folder:
             budget = Budget(Path(folder) / "test.db", per_session=1)
@@ -100,6 +102,7 @@ class UpgradeTests(unittest.TestCase):
             )
             mode, result, _ = respond(*args, history=[{"question": "Rail timetable"}])
             self.assertEqual(mode, "Gemini")
+            self.assertIn("[1]", result["answer"])
             self.assertIn("Rail timetable", str(post.call_args.kwargs["json"]))
             self.assertNotIn("dummy-secret", str(post.call_args.kwargs["json"]))
             self.assertIn("Session", respond(*args, summary=True)[2])
@@ -112,3 +115,73 @@ class UpgradeTests(unittest.TestCase):
         self.assertEqual(gemini_key({"gemini": {"api_key": " example "}}), "example")
         self.assertEqual(gemini_key({"GEMINI_API_KEY": "primary"}), "primary")
         self.assertEqual(gemini_key({"other": {"api_key": "unrelated"}}), "")
+
+    def test_claim_guards(self):
+        from documind.answers import checked_claims
+
+        hits = [(Chunk("x", 1, "The fee is 12 dollars."), 1.0)]
+        obj = {
+            "claims": [
+                {
+                    "answer": "It costs 12 dollars.",
+                    "citations": [{"source": 1, "quote": hits[0][0].text}],
+                }
+            ]
+        }
+        self.assertTrue(checked_claims(json.dumps(obj), hits))
+        obj["claims"][0]["answer"] = "It costs 13 dollars."
+        self.assertIsNone(checked_claims(json.dumps(obj), hits))
+        self.assertTrue(checked_claims('{"claims":[]}', hits)["abstained"])
+
+    @patch("documind.chat.generate")
+    def test_timeout_backup(self, generate):
+        import requests
+
+        generate.side_effect = [requests.Timeout(), {"answer": "test"}]
+        with TemporaryDirectory() as folder:
+            budget = Budget(Path(folder) / "calls.db")
+            mode, answer, _ = respond(
+                "Why?",
+                [(Chunk("x", 1, "An example."), 1)],
+                "Gemini",
+                "fake",
+                budget,
+                "English",
+            )
+            self.assertEqual(mode, "Gemini")
+            self.assertEqual(len(budget.events), 2)
+            self.assertNotEqual(
+                generate.call_args_list[0].kwargs["model"], answer["model"]
+            )
+
+    def test_parent_and_references(self):
+        from documind.retrieval import children, retrieve, queries
+        from types import SimpleNamespace
+        from unittest.mock import Mock
+
+        parent = Chunk(
+            "a",
+            1,
+            "See page 3 for the details on admission and fees. "
+            + "Read the handbook for more information. " * 7,
+        )
+        target = Chunk("a", 3, "Admission costs three euros.")
+        mapping = children([parent, target])
+        child = next(c for c in mapping if c != parent and c.page == 1)
+        index = Mock()
+        index.search.return_value = [(child, 0.9)]
+        lib = SimpleNamespace(
+            models=True,
+            parents=mapping,
+            files=["a"],
+            sections=[parent, target],
+            index=index,
+        )
+        self.assertEqual(
+            [x for x, _ in retrieve(lib, "admission", [], [])[2]], [parent, target]
+        )
+        self.assertEqual(len(queries("When is lunch and how long is dinner?", [])), 3)
+
+    def test_table_structure(self):
+        doc = Library({"Workshop.pdf": Path("benchmark/Workshop.pdf").read_bytes()})
+        self.assertIn("Course: Clay; Fee: 38 credits; Seats: 17", doc.pages[0].text)
