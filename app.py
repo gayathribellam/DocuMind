@@ -173,7 +173,29 @@ chat, docs, notes, search, bench = st.tabs(
     ["Chat", "Documents", "Summary", "Retrieval Explorer", "Evaluation"]
 )
 with bench:
-    st.subheader("Which method finds the right evidence?")
+    st.subheader("How often did DocuMind answer correctly?")
+    st.caption(
+        "These fixed tests use fictional PDFs. Your uploads are never included in the scores."
+    )
+    audit = pd.read_csv("reports/live-review.csv")
+    held = pd.read_csv("reports/holdout-compact.csv")
+    left, right = st.columns(2)
+    left.metric("Live questions passed", f"{audit.correct.sum()} / {len(audit)}")
+    right.metric("Search-only checks passed", f"{held.correct.sum()} / {len(held)}")
+    st.write(
+        "The live review included a follow-up, a table and a missing fact. A fare calculation timed out. The separate search test requires all expected facts and the exact page set, or abstention for missing facts."
+    )
+    with st.expander("Inspect live answers"):
+        st.dataframe(
+            audit[["question", "expected", "observed", "mode", "correct"]],
+            hide_index=True,
+        )
+    with st.expander("See where search missed"):
+        st.dataframe(
+            held.loc[held.correct == 0, ["question", "facts", "answer", "cited"]],
+            hide_index=True,
+        )
+    st.subheader("Earlier retrieval experiments")
     st.caption(
         "Fixed benchmark · 50 authored questions · 25 pages · 5 fictional documents. These scores do not use your uploads."
     )

@@ -1,0 +1,9 @@
+kind,question,expected,observed,cited_pages,mode,correct,relevant,grounded,exact_pages
+paraphrase,Where should I look for a forgotten bag on the ferry?,Pier 9,Pier 9 and 14 days before donation,River Ferry:3,gemini-3.1-flash-lite,1,1,1,1
+follow,How long do they keep them?,14 days,14 days before donation,River Ferry:3,gemini-3.1-flash-lite,1,1,1,1
+multi,When is the last lodge bus and what is the breakfast opening time?,21:35 and 07:25,21:35 and 07:25,Summit Lodge:5|Summit Lodge:2,gemini-3.1-flash-lite,1,1,1,1
+table,How many seats are there for Clay?,17,17,Workshop:1,gemini-3.1-flash-lite,1,1,1,1
+absent,What is the orchard's postal code?,Abstain,No supporting excerpt found,,gemini-3.1-flash-lite,1,1,,
+multi,Where do I pick up a ladder and who handles damage to it?,Old barn and amber desk,Old barn and amber desk,Orchard Club:3|Orchard Club:5,gemini-3.1-flash-lite,1,1,1,1
+arithmetic,What would one adult with two bicycles pay for a single ferry crossing?,13 tokens,Provider timeout. Local text showed prices without a total,River Ferry:2,search fallback,0,0,,
+single,Which ticket color is required for a ferry refund?,Blue,Blue ticket within 8 days,River Ferry:6,gemini-3.1-flash-lite,1,1,1,1

@@ -4,14 +4,48 @@
 
 Upload PDFs, ask follow-up questions and compare answers against the original pages. Gemini can combine evidence from several pages. Switch off **Answer with Gemini** for search on the app server without sending questions to Google.
 
+## How well does it work?
+
+**7 of 8 live questions passed (87.5%).** I tested the Streamlit app in one session with the [three visitor guides](holdout/) and a [workshop table](benchmark/Workshop.pdf). The review used fictional documents and a small selected set of questions. It cannot predict accuracy on arbitrary PDFs.
+
+| Live task | Result |
+|---|---|
+| Find a forgotten ferry bag and remember it in a follow-up | Pier 9 and 14 days, both citing page 3 |
+| Combine facts from two pages | Both the lodge schedule and ladder policies were correct |
+| Read a table | 17 seats for Clay, distinct from the 38-credit price |
+| Identify missing information | Declined to invent an orchard postal code |
+| Find the required refund ticket | Blue, with the 8-day deadline |
+| Calculate one adult fare plus two bicycles | Timed out. Local fallback showed the prices but omitted the 13-token total |
+
+[Review the eight results](reports/live-review.csv) · [Explore errors in the notebook](notebooks/09_error_analysis.ipynb)
+
+The six substantive Gemini answers were relevant and supported by the cited pages on manual review. The correct refusal counts toward the seven successful outcomes. The timeout counts as a failure. The live questions overlap the offline fixtures and are scored separately. One additional six-page summary cited every page but changed “after a delay of 50 minutes” to “exceeding 50 minutes.” Check exact thresholds against the original wording.
+
+## Can search find the right evidence without Gemini?
+
+I froze [27 questions](holdout/questions.csv) on 18 pages after the first round of development. These use a separate set of three English PDFs. The [30 development cases](benchmark/questions.csv) include a table and deliberately similar documents. They informed changes and are excluded from the figures below.
+
+| Search profile | All required pages in top 5 | Exact cited pages | Correct outcome |
+|---|---:|---:|---:|
+| [Previous version](reports/holdout-before.csv) | 24/24 | 14/24 | 14/27 (51.9%) |
+| [Keywords](reports/holdout-keyword.csv) | 22/24 | 19/24 | 15/27 (55.6%) |
+| [Compact hybrid](reports/holdout-compact.csv) | 24/24 | 23/24 | 24/27 (88.9%) |
+| [BGE hybrid](reports/holdout-bge.csv) | 24/24 | 23/24 | 23/27 (85.2%) |
+
+![Search outcomes by model on the 27-question test set](reports/held-out.png)
+
+The compact profile improved answer selection by ten cases even though the baseline already retrieved all required pages. With Gemini disabled, the app returns source passages. A pass requires every labeled fact as text and exactly the expected page set. The three questions with no answer require abstention. The compact model withheld a valid ladder answer and returned related passages for two missing facts. A long passage can contain an expected phrase without explaining it. This test measures evidence selection, not the quality of generated prose.
+
+[Compare models](notebooks/06_retrieval_comparison.ipynb) · [Scoring code](tools/score.py) · [Inspect the held-out results](notebooks/08_rag_evaluation.ipynb)
+
 ## Try the sample library
 
 1. Choose **Explore sample library**. Five fictional handbooks are included. The first neural search downloads two public ONNX models. Keyword search is available if downloading fails.
 2. In **Chat**, select Cedar Library and Northbank Library. Ask “How much does color printing cost?” Compare the 30-cent and 20-cent policies on page 3 of their respective handbooks.
 3. Open **Check source page** to inspect the highlights. Use **Retrieval Explorer** to see distractors and scores.
-4. In **Summary**, select a document and choose **Generate summary**. The app samples up to 24 passages across the file and displays coverage. The **Evaluation** tab shows a separate fixed benchmark.
+4. In **Summary**, select a document and choose **Generate summary**. The app scores passages within each page, groups pages into contiguous sections and sends up to 24 representatives to Gemini. It keeps the first and last pages of long documents and displays coverage. This overview can omit details. The **Evaluation** tab shows a separate fixed benchmark.
 
-## What the experiments showed
+## Earlier development experiments
 
 The benchmark uses [50 authored questions](examples/questions.csv) across five fictional handbooks and 25 pages. Each question has one labeled page and one supporting sentence. I used these fixtures during development, so results are descriptive and do not estimate performance on unseen documents.
 
@@ -50,17 +84,32 @@ Run `python -m tools.audit_generation` with Ollama to repeat the five cases. In 
 ## Architecture
 
 - **Documents** · PyMuPDF reads pages in groups of ten. English OCR runs on up to 200 image-only pages with Tesseract. Duplicate PDFs are skipped by content hash. Read the warnings for skipped pages.
-- **Retrieval** · [Multilingual MiniLM](https://huggingface.co/sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2) encodes passages for FAISS. Hybrid scoring combines dense similarity (52%), normalized BM25 (28%) and TF-IDF (20%). [MS MARCO MiniLM](https://huggingface.co/cross-encoder/ms-marco-MiniLM-L-6-v2) reranks up to eight candidates and scores candidate sentences. Use FAISS for multilingual search when English reranking is unsuitable.
-- **Answers** · On the first question DocuMind builds the hybrid index in batches of 64 passages. BM25 and TF-IDF remain available if the neural models fail to load. Gemini receives up to eight retrieved passages and up to three recent turns for the same file selection. Choose up to three files for a comparison. The app checks every returned quote against its source passage. A matching quote does not guarantee that the interpretation is correct.
-- **Validation** · Generated answers require an in-range source number and an exact quotation. Instructions inside documents are treated as untrusted. These checks cannot guarantee semantic correctness or prevent every prompt injection. Verify answers against the PDF.
+- **Retrieval** · [Multilingual MiniLM](https://huggingface.co/sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2) encodes passages for FAISS. Hybrid scoring combines dense similarity (52%), normalized BM25 (28%) and TF-IDF (20%). [MS MARCO MiniLM](https://huggingface.co/cross-encoder/ms-marco-MiniLM-L-6-v2) reranks up to ten candidates per subquery. The web app retrieves shorter sentences alongside their parent passages, then merges duplicate parents. English query rules expand short follow-ups and split compound questions. The app also follows up to two explicit page references within a document.
+- **Answers** · PyMuPDF associates ruled table cells with headers where possible. On the first question DocuMind splits sections by topic and builds the index in batches of 64 passages. BM25 and TF-IDF remain available if the neural models fail to load. Gemini receives up to ten retrieved passages and up to six recent turns for the same file selection. Choose up to three files for a comparison. The app checks every returned quote against its source passage. A matching quote does not guarantee that the interpretation is correct.
+- **Validation** · Each Gemini claim requires an in-range source number and a verbatim quote from the extracted text. Numeric checks flag some unsupported values. They do not verify calculations or entailment. Table quotes use normalized column labels. Instructions inside documents are treated as untrusted. These checks cannot guarantee semantic correctness or prevent every prompt injection. Verify answers against the PDF.
 - **Privacy** · Use non-sensitive PDFs. When Gemini is enabled, submitting a question sends relevant text, filenames, your question and any enabled recent context to Google. Summaries send sampled passages. Clear the session when finished. The usage database records timestamps only.
 - **Limits** · The web app accepts six files, 50 MB combined, up to 1,000 pages, 3 million extracted characters and 6,500 passages. Large scans may need splitting. The standalone search API retains a 20 MB limit and does not use the shared Gemini key.
 
 ## Gemini on Streamlit
 
-Set `GEMINI_API_KEY` in the app’s Streamlit Secrets. For local use, put it in the ignored `.streamlit/secrets.toml`. Visitors never need to supply a key. Without a secret the app returns source text only. The default model is `gemini-flash-latest`. Set `GEMINI_MODEL` to override it.
+Set `GEMINI_API_KEY` in the app’s Streamlit Secrets. For local use, put it in the ignored `.streamlit/secrets.toml`. Visitors never need to supply a key. Without a secret the app returns source text only. The default model is `gemini-3.1-flash-lite`. The backup is `gemini-flash-latest`. Set `GEMINI_MODEL` and `GEMINI_BACKUP` to override them.
 
-Each question or summary can make one Gemini call with a maximum of 2,048 output tokens. Attempts count even if the provider rejects them. The [usage limiter](documind/budget.py) allows 12 calls per browser session per rolling hour, 6 per minute and 100 per rolling 24 hours across one server. Clearing chat preserves the session counter. New sessions can reset the personal allowance. The shared SQLite counter can reset on container replacement and is separate on each replica. Set provider quotas too. App limits alone cannot guarantee a spending ceiling.
+A timeout, eligible service error or invalid citation can trigger one backup attempt. Each attempt makes one Gemini call with a maximum of 2,048 output tokens. Attempts count even if the provider rejects them. The [usage limiter](documind/budget.py) allows 12 calls per browser session per rolling hour, 6 per minute and 100 per rolling 24 hours across one server. Clearing chat preserves the session counter. New sessions can reset the personal allowance. The shared SQLite counter can reset on container replacement and is separate on each replica. Set provider quotas too. App limits alone cannot guarantee a spending ceiling.
+
+## Reproduce the search evaluation
+
+After local setup, run these commands at the project root. They use local search only. No Gemini credentials are needed.
+
+```bash
+python -m tools.score keyword holdout
+python -m tools.score compact holdout
+python -m tools.score bge holdout
+python -m tools.score compact
+```
+
+The last command evaluates the development set. For the previous implementation, run the current scoring script with the [original package at 3ec1881](https://github.com/gayathribellam/DocuMind/tree/3ec1881/documind) first on `PYTHONPATH` and pass `before holdout`. Use `python tools/score.py` for this historical comparison. The original 50-question study uses `python evaluate.py`. Notebook outputs include scores and examples, so browsing them requires no downloads.
+
+The optional `DOCUMIND_PROFILE=bge` loads [BGE-M3](https://huggingface.co/Xenova/bge-m3) and [BGE reranker base](https://huggingface.co/Xenova/bge-reranker-base) locally. Their quantized weights total about 849 MB versus 142 MB for the compact pair, before runtime allocations. The web app keeps the compact default. Median search and answer-selection time on the evaluation machine was 425 ms for compact and 1,803 ms for BGE. Timing excludes indexing, generation and network calls. A one-case gap on a small set cannot establish general superiority.
 
 ## Run locally
 
