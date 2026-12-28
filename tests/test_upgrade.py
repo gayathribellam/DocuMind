@@ -105,3 +105,10 @@ class UpgradeTests(unittest.TestCase):
             self.assertIn("Session", respond(*args, summary=True)[2])
             self.assertIn("noon", respond(*args)[1]["answer"])
             post.assert_called_once()
+
+    def test_gemini_secret_lookup(self):
+        from documind.chat import gemini_key
+
+        self.assertEqual(gemini_key({"gemini": {"api_key": " example "}}), "example")
+        self.assertEqual(gemini_key({"GEMINI_API_KEY": "primary"}), "primary")
+        self.assertEqual(gemini_key({"other": {"api_key": "unrelated"}}), "")

@@ -57,3 +57,19 @@ def retrieve(lib, question, names, history):
     else:
         hits = lib.index.search(query, method, 8)
     return query, method, hits
+
+
+def gemini_key(secrets):
+    """Read only Gemini-specific server configuration."""
+    for section in (None, "gemini", "Gemini", "GEMINI"):
+        settings = secrets if section is None else secrets.get(section, {})
+        if not hasattr(settings, "get"):
+            continue
+        names = ("GEMINI_API_KEY", "gemini_api_key", "GEMINI_KEY")
+        if section:
+            names += ("api_key", "API_KEY")
+        for name in names:
+            value = settings.get(name)
+            if isinstance(value, str) and value.strip():
+                return value.strip()
+    return ""

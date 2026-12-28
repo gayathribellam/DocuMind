@@ -6,7 +6,7 @@ import pandas as pd
 import streamlit as st
 
 from documind.budget import Budget
-from documind.chat import respond, retrieve, sample_passages
+from documind.chat import respond, retrieve, sample_passages, gemini_key
 from documind.documents import preview, samples
 from documind.models import load_models
 from documind.search import METHODS
@@ -77,9 +77,9 @@ def build(files):
 
 def provider_key():
     try:
-        return str(st.secrets.get("GEMINI_API_KEY", "")).strip()
+        return gemini_key(st.secrets) or os.getenv("GEMINI_API_KEY", "").strip()
     except FileNotFoundError:
-        return ""
+        return os.getenv("GEMINI_API_KEY", "").strip()
 
 
 def evidence(answer):
