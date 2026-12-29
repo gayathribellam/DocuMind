@@ -25,16 +25,39 @@ def queries(question, history):
     return list(dict.fromkeys([q] + (parts[:3] if len(parts) > 1 else [])))
 
 
-def retrieve(lib, question, names, history):
+def route(question, names, history):
+    """Keep ambiguous, compound and conversational queries on the full path."""
+    if history or len(names) > 1 or len(question.split()) > 14:
+        return "Deep"
+    simple = re.match(
+        r"^(what|when|where|who|which|how (much|long|many|late|far))\b",
+        question.strip(),
+        re.I,
+    )
+    complex_terms = re.search(
+        r"\b(and|or|also|then|compare|both|versus|each|total|difference|between|explain|summari\w*|why|calculate|combined|vs)\b|[0-9+*/=;]",
+        question,
+        re.I,
+    )
+    return "Fast" if simple and not complex_terms else "Deep"
+
+
+def retrieve(lib, question, names, history, *, adaptive=True):
     qs = queries(question, history)
     method = "Reranked" if lib.models else "BM25"
     # Compare named PDFs independently to keep similar documents from crowding one another out.
     named = [n for n in lib.files if n.rsplit(".", 1)[0].lower() in question.lower()]
     scopes = names or (named[:3] if len(named) > 1 and not history else [None])
+    fast = (
+        adaptive
+        and bool(lib.models)
+        and len(scopes) == 1
+        and route(question, names, history) == "Fast"
+    )
     groups = []
     for name in scopes:
         for q in qs:
-            ranked = lib.index.search(q, method, 10, name)
+            ranked = lib.index.search(q, method, 8 if fast else 10, name)
             if ranked:
                 groups.append(ranked)
     # Follow explicit page references in top results without crossing PDF boundaries.
