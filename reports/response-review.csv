@@ -1,0 +1,7 @@
+task,clock,seconds,outcome
+Cedar color price,server,2.72,Correct 30 cents on page 3
+Immediate repeat,browser,0.763,Reused answer without generation
+Northbank follow-up,server,1.30,Correct 20 cents on page 3
+Combined total before prompt update,server,6.45,Local passages after citation rejection
+Retry before prompt update,server,10.59,Shared limit reached
+Retry after prompt update,server,0.79,Correct 500 cents with both page 3 references
