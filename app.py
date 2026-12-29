@@ -142,11 +142,19 @@ elif retry and not uploads:
 
 if "upload_error" in S:
     st.error(S.upload_error)
-    st.stop()
 if "lib" not in S:
+    st.info(
+        "Upload a readable PDF or open the samples to enable Find answer. You can draft your question now."
+    )
     st.button("Explore sample PDFs instead", on_click=open_examples)
+    st.text_input(
+        "Question", placeholder="What are the key findings?", key="draft", max_chars=480
+    )
+    st.button("Find answer", type="primary", disabled=True)
     st.stop()
 
+if "draft" in S:
+    S.question = S.pop("draft")
 lib = S.lib
 names = list(lib.files)
 st.success("Ready to ask questions · " + ", ".join(names))
@@ -169,9 +177,119 @@ else:
         "Gemini is not configured. Search returns original PDF text with page references."
     )
 
+scope = (
+    st.multiselect(
+        "Focus on up to three files, or leave empty for all",
+        names,
+        max_selections=3,
+        key="scope",
+    )
+    if len(names) > 1
+    else []
+)
+with st.form("ask", clear_on_submit=True):
+    question = st.text_input(
+        "Question",
+        placeholder="What are the key findings?",
+        key="question",
+        max_chars=480,
+    )
+    submit = st.form_submit_button("Find answer", type="primary")
+if submit and not question.strip():
+    st.warning("Enter a question about your PDF.")
+if submit and question.strip():
+    if not S.limit.allow():
+        st.warning("You reached 12 searches in a minute. Wait a minute and try again.")
+    else:
+        history = (
+            [
+                {
+                    "question": b[0]["question"],
+                    "answer": b[0]["answer"]["answer"][:500],
+                }
+                for b in reversed(S.log[:6])
+                if b[0]["scope"] == scope
+            ]
+            if follow
+            else []
+        )
+        try:
+            with st.status("Finding supporting pages…") as status:
+                if not lib.models and not S.get("keyword_only"):
+                    try:
+                        status.update(
+                            label="Preparing semantic search. First use can take a minute…"
+                        )
+                        lib.enable_hybrid(
+                            models(), lambda text: status.update(label=text)
+                        )
+                    except Exception:
+                        S.keyword_only = True
+                query, method, hits = retrieve(lib, question, scope, history)
+                status.update(label="Checking the evidence…")
+                mode, answer, reason = respond(
+                    question,
+                    hits,
+                    provider,
+                    key,
+                    S.budget,
+                    language,
+                    history,
+                    semantic=bool(lib.models),
+                )
+            row = dict(
+                question=question,
+                query=query,
+                scope=scope,
+                mode=mode,
+                answer=answer,
+                method=method,
+                reason=reason,
+                hits=[dict(**vars(c), score=score) for c, score in hits],
+            )
+            S.log = [[row]] + S.log[:9]
+        except Exception:
+            st.error("Search failed. Try a shorter question or reload the PDF.")
+if S.get("keyword_only"):
+    st.caption("Semantic search is unavailable. Searching by keywords.")
+    if st.button("Retry semantic search on the next question"):
+        S.pop("keyword_only", None)
+
+
+def display_answer(row):
+    with st.container(border=True):
+        st.text(row["question"])
+        if row["reason"]:
+            st.warning(row["reason"] + " Showing local search results.")
+        st.caption(row["mode"] + " · " + row["answer"].get("model", row["method"]))
+        if row["mode"] == "Source text" and row["answer"].get("source"):
+            st.caption(
+                "Related passages only. Check whether they answer your question."
+            )
+        else:
+            st.text(row["answer"]["answer"])
+        evidence(row["answer"])
+
+
+if S.log:
+    display_answer(S.log[0][0])
+
 chat, docs, notes, search, bench = st.tabs(
     ["Chat", "Documents", "Summary", "Retrieval Explorer", "Evaluation"]
 )
+with chat:
+    if len(S.log) < 2:
+        st.caption(
+            "Your latest answer appears above. Earlier questions and answers will appear here."
+        )
+    for batch in S.log[1:]:
+        display_answer(batch[0])
+    if S.log:
+        st.download_button(
+            "Export chat as JSON",
+            json.dumps(S.log, ensure_ascii=False, indent=2),
+            "documind-chat.json",
+        )
 with bench:
     st.subheader("How often did DocuMind answer correctly?")
     st.caption(
@@ -243,8 +361,11 @@ with docs:
         col.metric(label, val)
     name = st.selectbox("Preview", names)
     page = st.selectbox("Page", [p.page for p in lib.pages if p.name == name])
-    if page:
-        st.image(preview(lib.files[name], page), width=620)
+    if page and st.checkbox("Show PDF preview"):
+        try:
+            st.image(preview(lib.files[name], page), width=620)
+        except Exception:
+            st.warning("This page could not be previewed. You can still ask questions.")
     st.caption(
         "Remove a file from the uploader above to rebuild the collection and clear prior answers."
     )
@@ -284,108 +405,10 @@ with notes:
         st.text(f"p. {page.page}   {text}")
 
 
-with chat:
-    scope = (
-        st.multiselect(
-            "Focus on up to three files, or leave empty for all",
-            names,
-            max_selections=3,
-            key="scope",
-        )
-        if len(names) > 1
-        else []
-    )
-    with st.form("ask"):
-        question = st.text_input(
-            "Question",
-            placeholder="What are the key findings?",
-            key="question",
-            max_chars=480,
-        )
-        submit = st.form_submit_button("Find answer", type="primary")
-    if submit and not question.strip():
-        st.warning("Enter a question about your PDF.")
-    if submit and question.strip():
-        if not S.limit.allow():
-            st.warning("Please wait a minute before searching again.")
-        else:
-            history = (
-                [
-                    {
-                        "question": b[0]["question"],
-                        "answer": b[0]["answer"]["answer"][:500],
-                    }
-                    for b in reversed(S.log[:6])
-                    if b[0]["scope"] == scope
-                ]
-                if follow
-                else []
-            )
-            try:
-                with st.status("Finding supporting pages…") as status:
-                    if not lib.models and not S.get("keyword_only"):
-                        try:
-                            status.update(
-                                label="Preparing semantic search. First use can take a minute…"
-                            )
-                            lib.enable_hybrid(
-                                models(), lambda text: status.update(label=text)
-                            )
-                        except Exception:
-                            S.keyword_only = True
-                    query, method, hits = retrieve(lib, question, scope, history)
-                    status.update(label="Checking the evidence…")
-                    mode, answer, reason = respond(
-                        question,
-                        hits,
-                        provider,
-                        key,
-                        S.budget,
-                        language,
-                        history,
-                        semantic=bool(lib.models),
-                    )
-                row = dict(
-                    question=question,
-                    query=query,
-                    scope=scope,
-                    mode=mode,
-                    answer=answer,
-                    method=method,
-                    reason=reason,
-                    hits=[dict(**vars(c), score=score) for c, score in hits],
-                )
-                S.log = [[row]] + S.log[:9]
-            except Exception:
-                st.error("Search failed. Try a shorter question or reload the PDF.")
-    if S.get("keyword_only"):
-        st.caption("Semantic search is unavailable. Searching by keywords.")
-        if st.button("Retry semantic search on the next question"):
-            S.pop("keyword_only", None)
-    for i, batch in enumerate(S.log):
-        row = batch[0]
-        with st.container(border=True):
-            st.text(row["question"])
-            if row["reason"]:
-                st.warning(row["reason"] + " Showing local search results.")
-            st.caption(row["mode"] + " · " + row["answer"].get("model", row["method"]))
-            if row["mode"] == "Source text" and row["answer"].get("source"):
-                st.caption(
-                    "Related passages only. Check whether they answer your question."
-                )
-            else:
-                st.text(row["answer"]["answer"])
-            evidence(row["answer"])
-    if S.log:
-        st.download_button(
-            "Export chat as JSON",
-            json.dumps(S.log, ensure_ascii=False, indent=2),
-            "documind-chat.json",
-        )
 with search:
     st.subheader("How was the latest answer retrieved?")
     if not S.log:
-        st.info("Ask a question in Chat to see the ranked evidence.")
+        st.info("Ask a question above to see the ranked evidence.")
     else:
         for row in S.log[0]:
             st.text(row["query"])

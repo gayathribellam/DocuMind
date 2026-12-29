@@ -72,7 +72,21 @@ class Tests(unittest.TestCase):
         self.assertTrue(any("cents" in t.value for t in a.text))
         next(b for b in a.button if "Clear files" in b.label).click().run()
         self.assertFalse(a.exception)
-        self.assertFalse(a.text_input)
+        self.assertEqual(a.text_input(key="draft").value, "")
+        self.assertTrue(next(b for b in a.button if b.label == "Find answer").disabled)
+
+    def test_draft_before_upload(self):
+        a = AppTest.from_file(str(Path("app.py").resolve()), default_timeout=60).run()
+        self.assertTrue(next(b for b in a.button if b.label == "Find answer").disabled)
+        a.text_input(key="draft").input("How much is color printing?").run()
+        name = "Cedar Library.pdf"
+        a.file_uploader[0].upload(name, self.docs[name], "application/pdf").run()
+        self.assertFalse(a.exception)
+        self.assertEqual(
+            a.text_input(key="question").value, "How much is color printing?"
+        )
+        self.assertFalse(next(b for b in a.button if b.label == "Find answer").disabled)
+        self.assertFalse(a.session_state["log"])
 
     def test_gemini_contract(self):
         import json
@@ -127,7 +141,8 @@ class Tests(unittest.TestCase):
         self.assertEqual((answer["source"], answer["page"]), (name, 3))
         self.assertIn("30 cents", answer["answer"])
         a.file_uploader[0].clear().run()
-        self.assertFalse(a.text_input)
+        self.assertEqual(a.text_input(key="draft").value, "")
+        self.assertTrue(next(b for b in a.button if b.label == "Find answer").disabled)
         self.assertFalse(a.session_state["log"])
         self.assertNotIn("lib", a.session_state)
 
@@ -138,4 +153,5 @@ class Tests(unittest.TestCase):
         self.assertFalse(a.exception)
         self.assertIn("Invalid PDF", a.error[0].value)
         self.assertNotIn("lib", a.session_state)
-        self.assertFalse(a.text_input)
+        self.assertEqual(a.text_input(key="draft").value, "")
+        self.assertTrue(next(b for b in a.button if b.label == "Find answer").disabled)
