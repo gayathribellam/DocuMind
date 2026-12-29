@@ -4,7 +4,28 @@
 
 Upload PDFs, ask follow-up questions and compare answers against the original pages. Gemini can combine evidence from several pages. Switch off **Answer with Gemini** for search on the app server without sending questions to Google.
 
-## How well does it work?
+## What happens when Gemini is busy?
+
+A 503 means the provider could not serve the request. DocuMind tries a backup model and can retry the primary after another transient failure. Each attempt counts toward the shared allowance. If generation still fails, DocuMind keeps your question and shows local evidence. Select **Retry answer** with the same settings to reuse those passages and the original conversation. If the app reports a quota limit, wait for the indicated reset.
+
+Gemini answers appear one complete claim at a time after DocuMind checks the cited text. The full response is checked again before saving. An immediate repeat with identical settings and files reuses the last successful result in the session. Changing the collection clears that result. Open **Evaluation** to load the charts.
+
+## How much faster is search?
+
+| CPU benchmark | Median before | Median with Auto | Correct before and after |
+|---|---:|---:|---:|
+| [Development](reports/latency-challenge.csv) | 70.55 ms | 56.3 ms | 26/30 |
+| [Held-out guides](reports/latency-holdout.csv) | 350 ms | 283.3 ms | 24/27 (88.9%) |
+
+![Median and 95th percentile search time by dataset](reports/latency.png)
+
+Median local search time fell **19.1% on the held-out set**. Each question ran three times with each policy, alternating order on a warm index. All 171 pairs matched on correctness, exact citation scoring, first-page hits and complete top-five coverage. These times cover retrieval and local excerpt selection. Upload, model startup, browser rendering and Gemini are excluded. The study reuses existing fictional test sets. It cannot establish unchanged accuracy for arbitrary uploads.
+
+In one live Streamlit session with sample PDFs, Gemini answered the Cedar printing question in 2.72 s and the Northbank follow-up in 1.30 s on the server. Both cited page 3 and returned the correct prices of 30 and 20 cents. An immediate repeat took about 0.76 s from browser click to the reuse notice, with no new Gemini call. A combined calculation initially failed citation checks and the retry reached the shared limit. These are individual observations.
+
+Reproduce both comparisons with `python -m tools.score latency` from the project root. Explore [timings and individual errors](notebooks/10_response_time.ipynb).
+
+## Earlier live evaluation
 
 **7 of 8 live questions passed (87.5%).** I tested the Streamlit app in one session with the [three visitor guides](holdout/) and a [workshop table](benchmark/Workshop.pdf). The review used fictional documents and a small selected set of questions. It cannot predict accuracy on arbitrary PDFs.
 
@@ -41,7 +62,7 @@ The compact profile improved answer selection by ten cases even though the basel
 ## Try the sample library
 
 1. Choose **Explore sample library**. Five fictional handbooks are included. The first neural search downloads two public ONNX models. Keyword search is available if downloading fails.
-2. In **Chat**, select Cedar Library and Northbank Library. Ask “How much does color printing cost?” Compare the 30-cent and 20-cent policies on page 3 of their respective handbooks.
+2. Above the tabs, select Cedar Library and Northbank Library. Ask “How much does color printing cost?” Compare the 30-cent and 20-cent policies on page 3 of their respective handbooks.
 3. Open **Check source page** to inspect the highlights. Use **Retrieval Explorer** to see distractors and scores.
 4. In **Summary**, select a document and choose **Generate summary**. The app scores passages within each page, groups pages into contiguous sections and sends up to 24 representatives to Gemini. It keeps the first and last pages of long documents and displays coverage. This overview can omit details. The **Evaluation** tab shows a separate fixed benchmark.
 
@@ -80,12 +101,13 @@ Run `python -m tools.audit_generation` with Ollama to repeat the five cases. In 
 | [07 · Answer generation](notebooks/07_answer_generation.ipynb) | Compare sources and reject invalid quotations |
 | [08 · RAG evaluation](notebooks/08_rag_evaluation.ipynb) | Retrieval, citation and evidence metrics |
 | [09 · Error analysis](notebooks/09_error_analysis.ipynb) | Find where supporting evidence was missed |
+| [10 · Response time](notebooks/10_response_time.ipynb) | Compare latency, coverage and failures by question |
 
 ## Architecture
 
 - **Documents** · PyMuPDF reads pages in groups of ten. English OCR runs on up to 200 image-only pages with Tesseract. Duplicate PDFs are skipped by content hash. Read the warnings for skipped pages.
 - **Retrieval** · [Multilingual MiniLM](https://huggingface.co/sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2) encodes passages for FAISS. Hybrid scoring combines dense similarity (52%), normalized BM25 (28%) and TF-IDF (20%). [MS MARCO MiniLM](https://huggingface.co/cross-encoder/ms-marco-MiniLM-L-6-v2) reranks up to ten candidates per subquery. The web app retrieves shorter sentences alongside their parent passages, then merges duplicate parents. English query rules expand short follow-ups and split compound questions. The app also follows up to two explicit page references within a document.
-- **Answers** · PyMuPDF associates ruled table cells with headers where possible. On the first question DocuMind splits sections by topic and builds the index in batches of 64 passages. BM25 and TF-IDF remain available if the neural models fail to load. Gemini receives up to ten retrieved passages and up to six recent turns for the same file selection. Choose up to three files for a comparison. The app checks every returned quote against its source passage. A matching quote does not guarantee that the interpretation is correct.
+- **Answers** · PyMuPDF associates ruled table cells with headers where possible. With Gemini configured, DocuMind prepares semantic search during upload. This moves work to indexing and can increase upload time. Without a key, it prepares semantic search on the first question. DocuMind splits sections by topic and builds the index in batches of 64 passages. BM25 and TF-IDF remain available if the neural models fail to load. Gemini receives up to ten retrieved passages and up to six recent turns for the same file selection. Choose up to three files for a comparison. The app checks every returned quote against its source passage. A matching quote does not guarantee that the interpretation is correct.
 - **Validation** · Each Gemini claim requires an in-range source number and a verbatim quote from the extracted text. Numeric checks flag some unsupported values. They do not verify calculations or entailment. Table quotes use normalized column labels. Instructions inside documents are treated as untrusted. These checks cannot guarantee semantic correctness or prevent every prompt injection. Verify answers against the PDF.
 - **Privacy** · Use non-sensitive PDFs. When Gemini is enabled, submitting a question sends relevant text, filenames, your question and any enabled recent context to Google. Summaries send sampled passages. Clear the session when finished. The usage database records timestamps only.
 - **Limits** · The web app accepts six files, 50 MB combined, up to 1,000 pages, 3 million extracted characters and 6,500 passages. Large scans may need splitting. The standalone search API retains a 20 MB limit and does not use the shared Gemini key.
@@ -94,7 +116,7 @@ Run `python -m tools.audit_generation` with Ollama to repeat the five cases. In 
 
 Set `GEMINI_API_KEY` in the app’s Streamlit Secrets. For local use, put it in the ignored `.streamlit/secrets.toml`. Visitors never need to supply a key. Without a secret the app returns source text only. The default model is `gemini-3.1-flash-lite`. The backup is `gemini-flash-latest`. Set `GEMINI_MODEL` and `GEMINI_BACKUP` to override them.
 
-A timeout, eligible service error or invalid citation can trigger one backup attempt. Each attempt makes one Gemini call with a maximum of 2,048 output tokens. Attempts count even if the provider rejects them. The [usage limiter](documind/budget.py) allows 12 calls per browser session per rolling hour, 6 per minute and 100 per rolling 24 hours across one server. Clearing chat preserves the session counter. New sessions can reset the personal allowance. The shared SQLite counter can reset on container replacement and is separate on each replica. Set provider quotas too. App limits alone cannot guarantee a spending ceiling.
+The Fast route reranks eight candidates for short standalone factual questions. Deep uses ten for conversational and more complex queries. A timeout, eligible service error or invalid citation can trigger a backup attempt. Transient failures allow up to three calls overall with increasing randomized delays. HTTP 429 stops automatic retries. Read timeouts are up to 12 seconds for questions and 24 for summaries. The retry window is 25 or 45 seconds respectively, and a pending network read can run longer. Each attempt makes one Gemini call with a maximum of 2,048 output tokens. Attempts count even if the provider rejects them. The [usage limiter](documind/budget.py) allows 12 calls per browser session per rolling hour, 6 per minute and 100 per rolling 24 hours across one server. Clearing chat preserves the session counter. New sessions can reset the personal allowance. The shared SQLite counter can reset on container replacement and is separate on each replica. Set provider quotas too. App limits alone cannot guarantee a spending ceiling.
 
 ## Reproduce the search evaluation
 

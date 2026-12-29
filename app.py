@@ -383,6 +383,11 @@ if bench.open:
                 held.loc[held.correct == 0, ["question", "facts", "answer", "cited"]],
                 hide_index=True,
             )
+        st.subheader("How much time does adaptive search save?")
+        st.image("reports/latency.png")
+        st.caption(
+            "Full reranks ten candidates. Auto can use eight for simple questions. Both passed 24 of 27 held-out checks. Timings exclude upload and Gemini."
+        )
         st.subheader("Earlier retrieval experiments")
         st.caption(
             "Fixed benchmark · 50 authored questions · 25 pages · 5 fictional documents. These scores do not use your uploads."

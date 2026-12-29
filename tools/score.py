@@ -12,7 +12,7 @@ from documind.models import load_models
 from documind.answers import FALLBACK
 
 
-def run(profile, dataset="benchmark"):
+def run(profile, dataset="benchmark", *, paired=False):
     label = "holdout" if dataset == "holdout" else "challenge"
     files = {p.name: p.read_bytes() for p in sorted(Path(dataset).glob("*.pdf"))}
     lib = Library(files)
@@ -23,14 +23,29 @@ def run(profile, dataset="benchmark"):
     with open(Path(dataset) / "questions.csv", encoding="utf8") as data:
         cases = list(csv.DictReader(data))
     results = []
-    for case in cases:
+    if paired:
+        from documind.retrieval import route
+
+        for adaptive in (False, True):
+            retrieve(lib, cases[0]["question"], [], [], adaptive=adaptive)
+        trials = [
+            (case, i, flag)
+            for i in range(3)
+            for j, case in enumerate(cases)
+            for flag in ((True, False) if (i + j) % 2 else (False, True))
+        ]
+    else:
+        trials = [(case, 0, None) for case in cases]
+    for case, i, flag in trials:
         q = case["question"]
         expected = set(filter(None, case["pages"].split("|")))
         history = (
             [dict(question=case["previous"], answer="")] if case["previous"] else []
         )
         start = time.perf_counter()
-        query, method, hits = retrieve(lib, q, [], history)
+        query, method, hits = retrieve(
+            lib, q, [], history, **({"adaptive": flag} if paired else {})
+        )
         mode, a, _ = respond(
             q,
             hits,
@@ -72,9 +87,15 @@ def run(profile, dataset="benchmark"):
                 ms=ms,
             )
         )
-    with open(
-        f"reports/{label}-{profile}.csv", "w", encoding="utf8", newline=""
-    ) as out:
+        if paired:
+            results[-1].update(
+                trial=i,
+                variant="Auto" if flag else "Full",
+                route=route(q, [], history),
+                passages=len(hits),
+            )
+    filename = f"latency-{label}" if paired else f"{label}-{profile}"
+    with open(f"reports/{filename}.csv", "w", encoding="utf8", newline="") as out:
         writer = csv.DictWriter(out, fieldnames=list(results[0]))
         writer.writeheader()
         writer.writerows(results)
@@ -88,4 +109,8 @@ def run(profile, dataset="benchmark"):
 
 
 if __name__ == "__main__":
-    run(*sys.argv[1:])
+    if sys.argv[1:] == ["latency"]:
+        for name in ("benchmark", "holdout"):
+            run("compact", name, paired=True)
+    else:
+        run(*sys.argv[1:])

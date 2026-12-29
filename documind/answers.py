@@ -222,7 +222,10 @@ when helpful. Include key details, differences and limitations. For summaries, c
 across supplied passages. Do not claim complete coverage. Use multiple sources where relevant.
 Resolve pronouns from recent turns. Break multi-part questions down and connect facts from
 different pages before answering. Distinguish an explicit policy from an inference. For arithmetic,
-show the operands from evidence and question, operation and result. Never infer a missing policy.
+write ONE claim for the entire calculation. In the same claim, include all original numeric rates
+exactly as quoted, quantities from the question, the equation and the final result with units.
+Attach all supporting quotes to this single claim. Never split off a subtotal or total without its
+original rates. Keep monetary amounts in the original units. Never infer a missing policy.
 Each claim must be entailed by its attached evidence. Use at most eight claims and cite only relevant sources.
 Return JSON {"claims":[{"answer":"a self-contained claim","citations":[{"source":1,"quote":"exact original text"}]}]}.
 Use a numeric evidence id and a continuous verbatim substring of at least 8 characters per citation.

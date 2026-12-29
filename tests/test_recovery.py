@@ -88,6 +88,21 @@ class Recovery(unittest.TestCase):
                 self.assertIsNone(result)
                 preview.assert_not_called()
 
+    def test_supported_calculation(self):
+        from documind.answers import checked_claims
+
+        items = [
+            (Chunk("A", 1, "Cost is 4 credits."), 1),
+            (Chunk("B", 2, "Cost is 6 credits."), 1),
+        ]
+        refs = [{"source": i, "quote": c.text} for i, (c, _) in enumerate(items, 1)]
+        claim = {"answer": "2 * 4 + 2 * 6 = 20 credits", "citations": refs}
+        self.assertEqual(
+            len(checked_claims(json.dumps({"claims": [claim]}), items)["citations"]), 2
+        )
+        claim["answer"] = "Total is 20 credits."
+        self.assertIsNone(checked_claims(json.dumps({"claims": [claim]}), items))
+
     def test_routes(self):
         self.assertEqual(route("When is lunch?", [], []), "Fast")
         for q in (
